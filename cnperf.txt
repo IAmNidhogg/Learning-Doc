@@ -1,0 +1,933 @@
+# CNPerf 项目架构与运作流程详解
+
+> **文档版本**：基于仓库当前实现（CNPerf 6.8.0）整理  
+> **适用范围**：`src/`、`include/`、`docs/`、`test_workspace/` 等核心代码与文档  
+> **排除范围**：`perfetto_demo/` 及 Perfetto 相关集成（尚未完成，本文不介绍）
+
+---
+
+## 目录
+
+1. [项目背景与定位](#1-项目背景与定位)
+2. [核心能力与使用场景](#2-核心能力与使用场景)
+3. [术语表](#3-术语表)
+4. [总体架构](#4-总体架构)
+5. [源码目录与模块职责](#5-源码目录与模块职责)
+6. [核心产物与依赖关系](#6-核心产物与依赖关系)
+7. [命令体系](#7-命令体系)
+8. [运作流程详解](#8-运作流程详解)
+9. [数据采集与传输机制](#9-数据采集与传输机制)
+10. [追踪器（Tracer）体系](#10-追踪器tracer体系)
+11. [数据格式与离线分析](#11-数据格式与离线分析)
+12. [构建、安装与测试](#12-构建安装与测试)
+13. [设计约束与注意事项](#13-设计约束与注意事项)
+14. [核心代码导读](#14-核心代码导读)
+15. [相关设计文档索引](#15-相关设计文档索引)
+16. [总结](#16-总结)
+
+---
+
+## 1. 项目背景与定位
+
+### 1.1 是什么
+
+**CNPerf**（**Cambricon Neuware Performance**，寒武纪性能剖析工具）是寒武纪 Neuware 生态中的**用户态性能剖析工具**。它以性能事件为基础，面向 MLU（Machine Learning Unit）加速场景，帮助开发者在 **E4E 训练/推理瓶颈分析** 与 **算子级性能分析** 之间建立可量化的观测链路。
+
+与仅关注 CPU 的传统 profiler 不同，CNPerf 的设计重心包括：
+
+- **Host 侧**：函数耗时、调用栈、采样、上下文切换、OS Runtime API 等；
+- **Device 侧**：MLU 任务调度与执行、Kernel PMU、设备利用率与带宽等；
+- **控制面**：除一次性 `record` 外，还支持 **Session 生命周期**（`start/launch/stop/shutdown`）与 **Attach 接管已运行进程**。
+
+### 1.2 解决什么问题
+
+| 用户诉求 | CNPerf 提供的手段 |
+|---------|------------------|
+| 某函数/算子为何慢 | `record` + `report` / `kernel`（含 PMU） |
+| 设备是否算力/带宽瓶颈 | `monitor`、`glance`、PMU 与带宽指标 |
+| 长时间服务、多轮采集 | Session 模式：`launch` 一次、`start/stop` 多轮 |
+| 无法重启的业务进程 | `attach` 注入 + Session `start/stop` |
+| GUI / 自动化分析 | `generate` 产出 SQLite；`timechart` 产出 Chrome Trace |
+| 规则化诊断报告 | `expert` 基于已有结果生成 csv/json |
+
+### 1.3 在 Neuware 中的位置
+
+CNPerf 编译与运行依赖 **cntoolkit（neuware）** 中的底层库，典型包括：
+
+- **cndrv / cndev**：驱动与设备管理
+- **cnpapi**：Cambricon Profiling API（Activity、Callback 等）
+
+开发者通常通过 `NEUWARE_HOME` 指向本地 neuware，再执行 `./compile.sh` 构建；产物可安装回 neuware 的 `bin/`、`lib64/` 以替换发行版内置 CNPerf。
+
+### 1.4 与竞品/生态的参照
+
+顶层设计文档将 Mind Studio Profiling 等作为参照：Timeline、RTS、Hardware（DDR/LLC 等）、Summary 等视图。CNPerf 在开源/工具链侧提供 CLI + 报告 + SQLite/GUI 数据通路，并与寒武纪运行时（CNRT、CNPX、CNAdvisor 等）深度集成。
+
+---
+
+## 2. 核心能力与使用场景
+
+### 2.1 功能矩阵
+
+| 类别 | 能力 | 典型命令 |
+|------|------|----------|
+| 一次性采集 | 启动目标程序并落盘 `.cnperf-rep` | `cnperf-cli record` |
+| Session 控制面 | 创建 session、launch 目标、多轮 start/stop | `start` / `launch` / `stop` / `shutdown` / `sessions` |
+| 进程接管 | 对已运行 PID 注入追踪 | `attach` |
+| 统计报告 | 函数耗时、调用关系、过滤排序 | `report` |
+| Kernel PMU | 细粒度设备侧 PMU（需 record 时 `--pmu`） | `kernel` |
+| 实时监控 | 设备利用率、带宽等周期刷新 | `monitor`、`glance` |
+| 可视化 | Chrome Trace JSON | `timechart` |
+| 离线库 | 生成 GUI 用 SQLite | `generate` |
+| 专家规则 | 基于规则的分析报告 | `expert` |
+| 元信息 | 查看 record 环境信息 | `info` |
+
+### 2.2 典型工作流
+
+**工作流 A — 快速单次剖析**
+
+```text
+cnperf-cli record [options] ./my_app --args
+cnperf-cli report -i cnperf_data_0.cnperf-rep
+cnperf-cli generate -i cnperf_data_0.cnperf-rep -o cnperf_data.db   # 可选，供 GUI
+```
+
+**工作流 B — 长期服务多轮采集**
+
+```text
+cnperf-cli start --session-new my_sess [record 类选项]
+cnperf-cli launch --session my_sess ./server --port 8080
+cnperf-cli start --session my_sess          # 开始本轮采集
+# ... 运行业务 ...
+cnperf-cli stop --session my_sess           # 停止并生成 .cnperf-rep
+cnperf-cli shutdown --session my_sess       # 销毁 session
+```
+
+**工作流 C — Attach 已运行进程**
+
+```text
+cnperf-cli start --session-new my_sess
+cnperf-cli attach --session my_sess -p <pid>   # 前台等待，Ctrl-C detach
+cnperf-cli start --session my_sess
+cnperf-cli stop --session my_sess
+```
+
+---
+
+## 3. 术语表
+
+| 术语 | 含义 |
+|------|------|
+| **MLU** | 寒武纪机器学习加速设备 |
+| **PMU** | Performance Monitoring Unit，性能监控单元 |
+| **CNPAPI** | Cambricon Profiling API |
+| **libdltrace.so** | 通过 `LD_PRELOAD` 注入目标进程的预加载库，负责拦截与桥接 |
+| **libcnperf_api.so** | CNPerf 核心 API 与追踪逻辑实现 |
+| **cnperf-cli** | 命令行入口，解析子命令并驱动采集/分析 |
+| **Collector / Target** | 工作模式：CLI 侧为 Collector（接收数据），目标进程为 Target（产生数据） |
+| **Session** | 一次采集会话的抽象，含通信 key、结果路径、元数据与合并逻辑 |
+| **`.cnperf-rep`** | 压缩打包后的性能报告文件（默认扩展名） |
+| **Pipe + SHM** | 目标进程与 Collector 之间的管道控制消息 + 共享内存 bulk 数据通道 |
+| **Session Agent** | Session 模式下独立守护进程，维护状态机并通过 TCP/UDS 控制目标 |
+| **UDS** | Unix Domain Socket，Session 模式下 agent 与 libdltrace 的控制通道 |
+
+---
+
+## 4. 总体架构
+
+### 4.1 逻辑分层
+
+```mermaid
+flowchart TB
+    subgraph UserLayer["用户层"]
+        CLI["cnperf-cli\n(record/report/monitor/...)"]
+        GUI["CNPerf-GUI / 外部工具\n(读取 .db / trace)"]
+    end
+
+    subgraph InjectLayer["注入层"]
+        DL["libdltrace.so\nLD_PRELOAD"]
+        AL["libcnperf_attach_loader.so\n(attach 专用)"]
+    end
+
+    subgraph APILayer["核心 API 层"]
+        API["libcnperf_api.so\npublic_api + TraceEnv + Session"]
+    end
+
+    subgraph DeviceLayer["设备与运行时层"]
+        CNPAPI["cnpapi"]
+        CNDRV["cndrv / cndev"]
+        MLU["mlu_processor\n(PMU/设备信息)"]
+    end
+
+    subgraph OfflineLayer["离线分析层"]
+        OFF["offline/\n解析、统计、SQL"]
+    end
+
+    CLI --> DL
+    CLI --> API
+    CLI --> OFF
+    AttachCmd["attach 命令"] --> AL
+    AL --> DL
+    DL --> API
+    API --> CNPAPI
+    API --> CNDRV
+    API --> MLU
+    OFF --> GUI
+    CLI --> OFF
+```
+
+### 4.2 Record 模式进程关系
+
+```mermaid
+sequenceDiagram
+    participant User as 用户
+    participant CLI as cnperf-cli<br/>(Collector)
+    participant Trace as Trace 模块
+    participant API as cnperf_api<br/>(Session/TraceEnv)
+    participant Child as 目标进程<br/>(Target + libdltrace)
+
+    User->>CLI: record app
+    CLI->>Trace: tracingOn()
+    Trace->>Trace: fork + 管道同步
+  Note over Child: 子进程阻塞等待配置
+    Trace->>API: cnperfConfigEnable(COLLECTOR)
+    Trace->>API: cnperfStart(session)
+    Trace->>Child: 写入 cnperf.json + 放行 exec
+    Child->>API: cnperfInit / cnperfStart(TARGET)
+    Child->>API: Tracers 写 pipe/SHM
+    API->>CLI: Session 接收并落临时数据
+    Child-->>Trace: 进程退出
+    Trace->>API: cnperfStop()
+    Trace->>Trace: savePerfLog → .cnperf-rep
+    User->>CLI: report / generate
+```
+
+### 4.3 Session 模式控制面
+
+```mermaid
+flowchart LR
+    subgraph CLIProc["cnperf-cli 进程"]
+        StartCmd[start]
+        LaunchCmd[launch]
+        StopCmd[stop]
+    end
+
+    subgraph Agent["Session Agent 进程"]
+        TCP["TCP loopback\n控制通道"]
+        Store["SessionStore\nJSON 元数据"]
+        UDSrv["UdsServer"]
+    end
+
+    subgraph Targets["目标进程群"]
+        T1["进程 A\nlibdltrace"]
+        T2["进程 B\nlibdltrace"]
+    end
+
+    StartCmd -->|TCP| TCP
+    LaunchCmd -->|TCP LAUNCH| TCP
+    StopCmd -->|TCP STOP| TCP
+    TCP --> Store
+    TCP --> UDSrv
+    UDSrv <-->|UDS| T1
+    UDSrv <-->|UDS| T2
+```
+
+### 4.4 数据流总览
+
+```mermaid
+flowchart LR
+    subgraph Target["目标进程 (Target)"]
+        T1["CambriconTracer\nActivityTracer\nKernelPmuTracer\n..."]
+        LM["LogManager"]
+        T1 --> LM
+    end
+
+    subgraph Transport["传输"]
+        Pipe["PipeMessage\n(控制/元数据)"]
+        SHM["ShareMemory\n(大块 trace 数据)"]
+    end
+
+    subgraph Collector["Collector / Session"]
+        Sess["cnperfSessionImpl"]
+        Parser["Parser / SQLite 写入"]
+    end
+
+    subgraph Output["输出"]
+        Rep[".cnperf-rep"]
+        DB[".db (generate)"]
+    end
+
+    LM --> Pipe
+    LM --> SHM
+    Pipe --> Sess
+    SHM --> Sess
+    Sess --> Parser
+    Parser --> Rep
+    Rep --> DB
+```
+
+---
+
+## 5. 源码目录与模块职责
+
+### 5.1 顶层目录（排除 perfetto_demo）
+
+```text
+cnperf/
+├── src/                    # 主要 C++ 源码
+│   ├── cli/                # cnperf-cli、命令、Trace、Session Agent、libdltrace
+│   ├── cnperf_api/         # libcnperf_api：追踪核心、Session、消息、Tracer
+│   ├── mlu_processor/      # 设备信息、PMU 映射与处理
+│   ├── offline/            # 离线解析、SQL、统计（可 CNPERF_OFFLINE_ONLY 独立编译）
+│   ├── shared/             # 跨模块共享类型、UDS 协议、设备任务描述
+│   ├── utils/              # 时间、文件映射、JSON、表格输出等工具
+│   └── cnlib_include/      # cndrv/cndev 等外部依赖封装
+├── include/cnperf/         # 对外头文件（public_headers、offline、cnpapi_internal）
+├── docs/                   # 设计文档、用户手册、开发者指南
+├── test_workspace/         # pytest 驱动的单元/集成/回归测试
+├── third_party/            # fmt、yaml-cpp、googletest、systool_utils 等
+├── tools/                  # neuware 拉取、测试报告等脚本
+├── samples/                # 示例程序
+├── benchmark/              # CNPerf 自身性能基准
+├── compile.sh              # 统一编译入口
+├── CMakeLists.txt
+└── VERSION                 # 当前版本号（如 6.8.0）
+```
+
+### 5.2 `src/cli/` — 命令行与控制面
+
+| 子路径 | 职责 |
+|--------|------|
+| `main.cpp` | 入口：版本打印、`CommandParser::run` |
+| `commands/` | 各子命令实现（`record`、`report`、`launch`、`attach`…） |
+| `exec_tracer/` | `Trace`：fork/exec、环境变量、`savePerfLog` |
+| `session/` | Session Agent、SessionStore、TCP 协议 |
+| `libdltrace/` | 预加载库：`dltrace.cpp`、`interceptor.cpp` |
+| `attach_loader/` | Attach 时目标进程内最小 loader |
+| `plugin_osruntime/` | OS Runtime API 拦截插件（按需链接） |
+
+### 5.3 `src/cnperf_api/` — 追踪引擎
+
+| 子路径 | 职责 |
+|--------|------|
+| `public_api/` | 对外 C API：`cnperfInit`、`cnperfStart/Stop`、Config、Session |
+| `modules/session/` | Collector 侧 Session：接收、合并、元数据、结果路径 |
+| `modules/singleton/` | `GlobalEnv`、`TraceEnv`（Target 侧追踪生命周期） |
+| `modules/log/` | `LogManager`、pipe、共享内存、采样 PMU 工具 |
+| `modules/message/` | 消息类型、`CalleeTree`、ELF/设备任务等结构化数据 |
+| `modules/*_tracer/` | 各类 Tracer（见第 10 节） |
+| `modules/msg_processor/` | 生成 SQLite、ReadPerf 解析、Advisor 数据合并 |
+| `modules/parser/` | `.cnperf-rep` 解析入口 |
+| `modules/function_filter/` | 函数过滤（std/boost 等默认过滤） |
+
+### 5.4 其他核心目录
+
+| 目录 | 职责 |
+|------|------|
+| `src/mlu_processor/` | `DeviceManager`、PMU 事件映射、`RawPmuGenerator`、Topdown 工具 |
+| `src/offline/` | 无设备环境下解析 rep/db、层汇总、序列匹配等 |
+| `src/shared/` | `basic_info.hpp`（常量、消息字段）、`device_task`、`uds_comm` |
+| `src/utils/` | `TimeEx`（纳秒时间）、`FileMapper`、`PrettyTable` 等 |
+
+---
+
+## 6. 核心产物与依赖关系
+
+### 6.1 编译产物
+
+| 产物 | 说明 | 典型路径 |
+|------|------|----------|
+| `cnperf-cli` | 主程序 | `build/` 或 `$NEUWARE_HOME/bin` |
+| `libcnperf_api.so` | API 与追踪实现 | `build/` 或 `lib64/` |
+| `libdltrace.so` | 预加载库 | `build/lib/` |
+| `libcnperf_attach_loader.so` | Attach 注入用 loader | `build/lib/` |
+| `cnperf_shared` 等 | 静态/共享依赖库 | 构建树内 |
+
+`src/CMakeLists.txt` 在 `CNPERF_OFFLINE_ONLY` 时仅编译 `offline/`，用于无 MLU 环境的纯解析构建。
+
+### 6.2 运行时加载关系
+
+```text
+用户执行: cnperf-cli record ./app
+    → cnperf-cli 链接 libcnperf_api
+    → fork 子进程前设置 LD_PRELOAD=libdltrace.so
+    → 子进程加载 libdltrace.so → dlopen/链接 libcnperf_api
+    → libdltrace 构造函数中 cnperfInit / 等待 UDS 或 record 配置
+```
+
+Attach 路径额外经过 `ptrace` → 远程 `dlopen(libcnperf_attach_loader.so)` → loader 再加载 `libdltrace`。
+
+---
+
+## 7. 命令体系
+
+### 7.1 命令注册机制
+
+所有子命令在 `command_parser.cpp` 中通过模板元组**静态注册**为 `CommonCommand` 子类实例：
+
+```46:47:src/cli/commands/command_parser.cpp
+using AllCommandFlag_t = all_tools::Flag<Record, Launch, Attach, Start, StartAgent, Stop, Shutdown, Sessions, Info, Kernel, Generate, Parse, Monitor, Sampling,
+                                         Report, Timechart, Bugreport, Glance, Expert>;
+```
+
+`CommandParser::run` 根据 `argv[1]` 匹配 `m_command` 字符串并调用 `startWork()`。
+
+### 7.2 命令分类
+
+```mermaid
+mindmap
+  root((cnperf-cli))
+    采集
+      record
+      launch
+      start
+      stop
+      attach
+      shutdown
+      sessions
+      sampling
+    分析
+      report
+      kernel
+      generate
+      timechart
+      expert
+      parse
+      info
+    实时
+      monitor
+      glance
+    其他
+      bugreport
+      start_agent
+```
+
+### 7.3 命令与模块映射（摘要）
+
+| 命令 | 主要源码 | 依赖产物 |
+|------|----------|----------|
+| `record` | `commands/record.cpp`, `exec_tracer/trace.cpp` | cli + api + dltrace |
+| `launch`/`start`/`stop` | `commands/launch.cpp` 等, `session/session_agent.cpp` | 同上 + Agent |
+| `attach` | `commands/attach.cpp`, `attach_loader/`, `exec_tracer/attach_*.cpp` | attach_loader + dltrace |
+| `report` | `commands/report.cpp`, `offline/` | offline + api parser |
+| `generate` | `commands/generate.cpp`, `msg_processor/sqlite_*` | api + offline |
+| `monitor` | `commands/monitor.cpp`, `mlu_processor/` | cndev + api |
+
+---
+
+## 8. 运作流程详解
+
+### 8.1 Record 模式端到端流程
+
+```mermaid
+flowchart TD
+    A[Record::startWork] --> B[解析 CLI/YAML 配置 → perf_config]
+    B --> C[getTraceFlags]
+    C --> D[new Trace + tracingOn]
+    D --> E[dispatchByConfig 可能多轮 Advisor]
+    E --> F[traceExec]
+    F --> G[launchExec: fork 子进程]
+    G --> H[Collector: cnperfConfigEnable + cnperfStart]
+    H --> I[写 cnperf.json + UdsServer]
+    I --> J[子进程 exec 用户程序]
+    J --> K[Target: libdltrace 初始化 + Tracers]
+    K --> L[运行直至退出]
+    L --> M[cnperfStop + Session::stop]
+    M --> N[mergeSessionData 可选]
+    N --> O[savePerfLog → .cnperf-rep]
+```
+
+**关键同步点**：子进程在 `exec` 前通过**管道阻塞**，直到 Collector 完成 `cnperfStart` 并写入配置，避免目标早于 Session 建立就开始写数据（详见 `Trace::traceExec`）。
+
+Collector 启动核心逻辑：
+
+```263:281:src/cli/exec_tracer/trace.cpp
+  auto daemon_config{config};
+
+  if (!daemon_config.convertToCollectorMode(m_user_main_pid)) {
+    LOG(EXIT) << "Failed to generate a daemon config.";
+  }
+  if (cnperfConfigEnable(daemon_config.getConfig()) != CNPERF_SUCCESS) {
+    stopExec();
+    LOG(EXIT) << "Failed to enable configure.";
+  }
+  cnperfSession_t session = nullptr;
+  if (cnperfStart(&session) != CNPERF_SUCCESS) {
+    // ... error handling ...
+    LOG(EXIT) << "Failed to start trace.";
+  }
+```
+
+`Record::startWork` 在参数校验后创建 `Trace` 并进入采集：
+
+```823:825:src/cli/commands/record.cpp
+  auto trace_flags = getTraceFlags();
+  m_trace = new Trace(m_flag_args, m_flag_base_dir);
+  m_trace->tracingOn(trace_flags, perf_config);
+```
+
+### 8.2 libdltrace 在目标进程内的生命周期
+
+```mermaid
+stateDiagram-v2
+    [*] --> Constructor: LD_PRELOAD 加载
+    Constructor --> WaitConfig: 读 ENV_DLTRACE / UDS
+    WaitConfig --> Tracing: UPDATE_CONFIG + START_TRACE
+    Tracing --> Tracing: Tracers 写日志
+    Tracing --> Stopped: STOP_TRACE 或进程退出
+    Stopped --> Tracing: Session 下一轮 START
+    Stopped --> [*]: dltraceRelease / exit
+```
+
+Session 与 Record 的差异（设计要点）：
+
+- **Record**：进程生命周期 ≈ 一次采集；`atexit` 时 `dltraceRelease` 调用 `cnperfStop`。
+- **Session**：`launch` 只注入；`start` 由 Agent 广播 `START_TRACE`；`stop` 在 `handleStopTraceCommand` 内停止，**进程可继续存活**。
+
+### 8.3 Session 模式状态机（概念）
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created: start --session-new
+    Created --> Ready: Agent 就绪
+    Ready --> Launched: launch / attach
+    Launched --> Collecting: start
+    Collecting --> Launched: stop 落盘
+    Launched --> [*]: shutdown
+    Ready --> [*]: shutdown
+```
+
+说明（实现细节以 `session_mode_design.md` 为准）：
+
+- CLI 与 Agent 通过 **loopback TCP** 交换 `LAUNCH`/`START`/`STOP`/`ATTACH` 等命令；
+- Agent 通过 **UDS** 向各目标进程下发 `UPDATE_CONFIG`、`START_TRACE`、`STOP_TRACE`；
+- Session 元数据持久化在 `tmpDirPath()/cnperf/sessions/<pidns>/session_<id>.json`。
+
+### 8.4 Attach 模式流程
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Attach as attach 命令
+    participant Inj as AttachInjector<br/>(ptrace)
+    participant Loader as attach_loader
+    participant DL as libdltrace
+    participant Agent as Session Agent
+
+    User->>Attach: attach -p PID --session S
+    Attach->>Agent: 注册 attach PID
+    Attach->>Inj: ptrace + 远程 dlopen
+    Inj->>Loader: bootstrap
+    Loader->>DL: 设置 ENV_DLTRACE + dlopen
+    DL->>Agent: UDS REGISTER
+    User->>User: 前台等待 Ctrl-C
+    User->>Attach: detach
+```
+
+Attach **不**改变用户原有启动方式；通过独立 loader 避免直接篡改 libdltrace 注入语义。限制项见 `session_attach_mode_design.md`（部分 record 选项在 attach 时被重置为默认）。
+
+### 8.5 分析阶段流程
+
+```mermaid
+flowchart LR
+    Rep[".cnperf-rep"]
+    Rep --> Report["report\n终端/CSV 统计"]
+    Rep --> Gen["generate\nSQLite"]
+    Rep --> TC["timechart\nChrome Trace JSON"]
+    Rep --> Expert["expert\n规则报告"]
+    Gen --> GUI["CNPerf-GUI"]
+```
+
+`report` 通过内部资源类加载 rep（或 db），执行 SQL/树遍历生成排序后的函数表；`generate` 调用 `msg_processor` 将二进制消息流结构化为 `cnperf_data.db`。
+
+---
+
+## 9. 数据采集与传输机制
+
+### 9.1 工作模式（WorkMode）
+
+| 模式 | 运行位置 | 行为 |
+|------|----------|------|
+| `COLLECTOR` | cnperf-cli / Session Agent | 创建 Session，接收 pipe/SHM，后处理写 rep |
+| `ONE_SHOT_TARGET` | record 子进程 | 按 session_key 连接 Collector，进程结束即停 |
+| `PERSISTENT_TARGET` | session launch 的进程 | 多轮 start/stop，UDS 控制 |
+
+配置通过 `cnperfConfigEnable` 启用；`cnperfStart` 根据是否设置 `session_key` 决定本地创建 Session 还是加入已有 Session。
+
+### 9.2 公共 API 生命周期
+
+```50:78:src/cnperf_api/public_api/public_api.cpp
+cnperfResult_t cnperfStart(cnperfSession_t* session) {
+  VLOG(1) << "cnperfStart called";
+  auto& env = getGlobalEnv();
+  if (!env.m_inited) {
+    return CNPERF_ERROR_NOT_INITIALIZED;
+  }
+  if (env.m_tracing) {
+    return CNPERF_ERROR_INVALID_OPERATION;
+  }
+
+  // start session
+  const char* session_key = nullptr;
+  if (env.m_config.session_key.empty()) {
+    auto* tmp_session = new cnperfSessionImpl{};
+    *session = tmp_session;
+    if (!tmp_session->start()) {
+      return CNPERF_ERROR_INVALID_OPERATION;
+    }
+    env.m_session = tmp_session;
+    session_key = tmp_session->getCommunicationKey().c_str();
+  } else {
+    session_key = env.m_config.session_key.c_str();
+  }
+  // start trace
+  TraceEnv::start(env.m_config, session_key);
+  env.m_tracing = true;
+
+  return CNPERF_SUCCESS;
+}
+```
+
+### 9.3 Pipe 控制消息
+
+目标与 Collector 通过命名管道交换**控制类**消息（进程起止、ELF 加载、线程名、共享内存段创建等）：
+
+```32:43:src/cnperf_api/modules/log/pipe_message.hpp
+enum class PipeMessage_t {
+  MSG_INVALID = 0,
+  MSG_PROCESS_START,
+  MSG_PROCESS_INITED,
+  MSG_PROCESS_END,
+  MSG_SHMEMORY_NEW,
+  MSG_ELF_OPERATION,
+  MSG_ELF_LOAD,
+  MSG_ELF_UNLOAD,
+  MSG_THREAD_NAME,
+  MSG_MAX = std::numeric_limits<uint16_t>::max()
+};
+```
+
+### 9.4 共享内存与 LogManager
+
+大块 trace 数据（函数进出、设备任务、采样缓冲等）写入 **ShareMemory**，由 `LogManager` 统一调度；`buffer_size` 等配置影响共享内存池大小（record 选项，最小 32）。
+
+### 9.5 TraceEnv 初始化（Tracer 装配）
+
+Target 侧 `TraceEnv::init` 按配置**按需**初始化各 Tracer：
+
+```53:97:src/cnperf_api/modules/singleton/trace_env.cpp
+bool TraceEnv::init() {
+  if (!cnperf::MluInfo::init(m_config.device_task_mode == "task_only")) {
+    LOG(ERROR) << "MluInfo::init() failed.";
+    return false;
+  }
+  const auto cnpapi_ret = cnpapiInit();
+  // ...
+  if (!m_pipe_msg_center.initChannel(m_runtime.pipe_channel, true)) {
+    LOG(ERROR) << "set up pipe msg center failed: " << m_runtime.pipe_channel;
+    return false;
+  }
+  ThreadLocalManager::init();
+  LogManager::init(m_runtime.start_ts, m_config.delay_time);
+  // ...
+  if (m_config.trace_cambricon_api && !CambriconTracer::init(m_config.trace_highrate_pmu)) {
+    LOG(ERROR) << "init cambricon api tracer failed!";
+  }
+  if (m_config.trace_activity && !ActivityTracer::init()) {
+    LOG(ERROR) << "init activity tracer failed!";
+  }
+  // AdvisorTracer, KernelPmuTracer, Python tracer, etc.
+```
+
+### 9.6 Session 实现（Collector）
+
+```29:48:src/cnperf_api/modules/session/session.hpp
+struct cnperfSessionImpl {
+ public:
+  bool start();
+  bool stop();
+  bool isTracing() const { return m_tracing; }
+  const std::string& getResultPath() const {
+    return m_result_path;
+  }
+  const std::string& getCommunicationKey() const {
+    return m_communication_key;
+  }
+  bool recordMetaInfo(std::string key, std::string value);
+  bool mergeTo(cnperfSessionImpl* sess) { return m_merger != nullptr && m_merger->merge(this, sess); }
+  // ...
+ private:
+  bool m_tracing{false};
+  std::string m_communication_key;
+  std::string m_result_path;
+  // dltrace_utils, perf_event, sampling_pmu, sqlite, merger...
+};
+```
+
+`stop()` 阶段完成数据合并、压缩与 `.cnperf-rep` 路径确定；多轮 Advisor 可通过 `cnperfSessionMerge` 合并到同一结果（`mergeSessionData`）。
+
+---
+
+## 10. 追踪器（Tracer）体系
+
+### 10.1 Tracer 一览
+
+| Tracer | 目录 | 作用 |
+|--------|------|------|
+| **CambriconTracer** | `cnpapi_callback_tracer/` | 拦截/回调 Cambricon API（含高性能路径） |
+| **ActivityTracer** | `cnpapi_activity_tracer/` | CNPAPI Activity 记录（任务、同步等） |
+| **KernelPmuTracer** | `kernel_pmu_tracer/` | Kernel PMU、`--pmu`、highrate sampling |
+| **KernelReadperfTracer** | `kernel_pmu_tracer/` | ReadPerf 内部采集模式 |
+| **AdvisorTracer** | `cnadvisor_act_tracer/` | CNAdvisor 特性（timeline、dmat 等） |
+| **CnpxStatusTracer** | `cnpx_status_tracer/` | CNPX 范围/标记 |
+| **PythonFunctionTrace** | `python_tracer/` | Python 函数与栈 |
+| **PerfEventTracer** | `perf_event_tracer/` | Linux perf_event 采样、调度、栈 |
+| **EbpfSyscallTracer** | `ebpf_syscall_tracer/` | eBPF 系统调用追踪（可选） |
+| **CnprofilerFilter** | `cnprofiler_filter/` | `capture_range=cnProfilerApi` |
+| **FunctionFilter** | `function_filter/` | 用户/默认函数过滤 |
+
+### 10.2 设备侧支持模块
+
+`mlu_processor/` 提供：
+
+- **DeviceManager**：卡号、cluster/core 信息；
+- **PmuMap / PmuProcessor**：PMU 事件名与原始数据解析；
+- **RawPmuGenerator**：monitor/kernel 报告所需的结构化 PMU；
+- **cnpapi_activity_wrapper**：Activity 与内部类型的适配。
+
+### 10.3 libdltrace 辅助机制
+
+- **Interceptor**：`posix_spawn`/`exec*` 合并 `LD_PRELOAD`；`close` 保护通信 fd；
+- **ProfilerRangeEnv**：对接 `cnProfilerStart/Stop`，支持按范围拆分多次 `cnperfStart/Stop`；
+- **pthread_atfork**：fork 前后暂停 UDS/SHM 线程，处理 `trace_child` / `trace_fork_before_exec`。
+
+---
+
+## 11. 数据格式与离线分析
+
+### 11.1 主要文件类型
+
+| 扩展名/名称 | 说明 |
+|-------------|------|
+| `.cnperf-rep` | 默认输出；zstd 等压缩打包的会话结果 |
+| `cnperf_data.db` | `generate` 生成的 SQLite，供 GUI 查询 |
+| `cnperf.json` | 运行时写入目标侧的配置快照（路径因模式而异） |
+| Chrome Trace JSON | `timechart` 输出，可用 `chrome://tracing` 打开 |
+
+常量定义见 `shared/basic_info.hpp`（如 `CNPERF_SQLITE_DB_NAME`、`CNPERF_CONFIG_FILENAME`）。
+
+### 11.2 消息与 CalleeTree
+
+函数调用数据在内存中组织为 **`CalleeTree`**（`modules/message/callee_tree.hpp`），支持按消息类型模板化 `get<T>()` 访问，替代早期嵌套 `treenode` 设计。离线 `report` 通过 `Parser`/`SqliteDataReader` 重建统计。
+
+### 11.3 offline 模块
+
+在 **`CNPERF_OFFLINE_ONLY=ON`** 时可单独构建，用于：
+
+- 无板卡环境解析已有 rep/db；
+- 层汇总（`layer_summary`）、序列匹配（`sequence_matcher`）、PMU 解析（`pmu_parser`）等。
+
+---
+
+## 12. 构建、安装与测试
+
+### 12.1 环境准备
+
+```bash
+export NEUWARE_HOME="$(pwd)/neuware"   # 或 source neuware/env.sh
+export PATH="$NEUWARE_HOME/bin:$PATH"
+export LD_LIBRARY_PATH="$NEUWARE_HOME/lib64:${LD_LIBRARY_PATH:-}"
+# 若无 neuware: ./tools/pull_neuware.sh --target neuware
+```
+
+### 12.2 编译
+
+```bash
+./compile.sh              # Debug（默认）
+./compile.sh -r           # Release
+./compile.sh -rd          # RelWithDebInfo
+./compile.sh -i $NEUWARE_HOME   # 安装到 neuware
+./compile.sh -u           # 开启测试构建
+./compile.sh --offline    # 仅 offline
+```
+
+`BUILD_PATH` 可指定独立构建目录（避免 clang-tidy 或并行任务污染默认 `build/`）。
+
+### 12.3 测试
+
+```bash
+./compile.sh -u
+cd build
+ctest --output-on-failure
+ctest -L unittest          # 单元测试
+ctest -L integration       # 集成测试（常需板卡）
+ctest -L regression
+```
+
+测试代码位于 `test_workspace/`，由 CMake 注册为 ctest 用例；Python 依赖见 `test_workspace/requirements.txt`。
+
+### 12.4 运行自研构建的注意点
+
+自行编译时必须让目标进程优先加载构建树中的 **`libdltrace.so`**：
+
+```bash
+export LD_LIBRARY_PATH="/path/to/cnperf/build/lib:${LD_LIBRARY_PATH}"
+```
+
+或使用 `./compile.sh -i $NEUWARE_HOME` 安装到 neuware 再使用发行版路径。
+
+---
+
+## 13. 设计约束与注意事项
+
+以顶层设计 `docs/design_docs/top_design/top_design.md` 与实现为准：
+
+1. **需要 Cambricon Driver**（除部分纯 host 功能外）。
+2. **不能跟踪 strip 掉符号的二进制**。
+3. **脚本需通过解释器启动**（如 `cnperf-cli record python script.py`）。
+4. **`--pmu` 会显著降低被测程序性能**，默认关闭。
+5. **默认过滤** std/boost/opencv/`operator new`/allocator 等（配置无法取消部分规则）。
+6. **多进程语义依赖命令模式**：传统 `record` 以单目标为主；Session 支持多 launch/attach 目标。
+7. **配置字段兼容性**：`cnperfConfig` 字段名不可随意更改（版本兼容）。
+8. **libdltrace 修改高风险**：影响所有预加载进程，需充分评审（见 `cnperf_trace_flow.md`）。
+
+### 13.1 常用环境变量
+
+| 变量 | 作用 |
+|------|------|
+| `CNPERF_VLOG_LEVEL` / `CNPERF_VLOG_DIR` | 详细日志 |
+| `CNPERF_DISABLE_PERSISTENT_MODE` | 禁用 cnpapi persistent mode |
+| `CNPERF_ENABLE_ALL_KERNEL_PMU_EVENTS` | 展示全部 kernel PMU 事件 |
+| `CNRT_PERF_NUM` | ReadPerf 每条 kernel 记录数（内部） |
+| `ENV_DLTRACE`（`CNPERF_DLTRACE_ENV_1`） | 子进程预加载初始化 JSON |
+
+---
+
+## 14. 核心代码导读
+
+### 14.1 CLI 入口
+
+```24:32:src/cli/main.cpp
+auto main(int argc, char *argv[]) -> int {
+  struct sigaction sa{};
+  sa.sa_handler = sigpipeHandler;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0;
+  sigaction(SIGPIPE, &sa, nullptr);
+
+  std::cout << "cnperf-cli " << getCNPerfVersion() << '\n';
+  return CommandParser::run(argc, const_cast<const char **>(argv))? 0: -1;
+}
+```
+
+### 14.2 子进程环境：LD_PRELOAD
+
+```65:73:src/cli/exec_tracer/trace.cpp
+void Trace::setupChildEnviron(record_flags_t& flags) {
+  DltraceEnvConfig env_config;
+  env_config.flags = flags;
+  env_config.main_pid = m_user_main_pid;
+  env_config.uds_path = m_uds_path;
+  env_config.base_dir = m_base_dir.string();
+  env_config.session_mode = false;
+  setupDltraceEnvironment(env_config);
+}
+```
+
+### 14.3 libdltrace 释放与 Session 差异
+
+```201:209:src/cli/libdltrace/dltrace.cpp
+  if (g_origin_init_flags == nullptr || !g_origin_init_flags->session_mode) {
+    if (g_trace_session != nullptr) {
+      cnperfSessionDestroy(g_trace_session);
+      g_trace_session = nullptr;
+    }
+    g_trace_session_started = false;
+    cnperfStop();
+  }
+  cnperfRelease();
+```
+
+Session 模式下常规 `stop` 走 UDS `STOP_TRACE`，**不一定**依赖 `dltraceRelease` 做 `cnperfStop`。
+
+### 14.4 对外 C API 表面
+
+```15:31:include/cnperf/public_headers/cnperf_api.h
+cnperfResult_t cnperfInit(int flag);
+cnperfResult_t cnperfSetClockId(clockid_t clock_id);
+cnperfResult_t cnperfSetBaseDir(const char* base_dir);
+
+cnperfResult_t cnperfConfigSet(cnperfConfig_t config, const char* key, const void* value, int64_t value_size);
+// ...
+cnperfResult_t cnperfConfigEnable(cnperfConfig_t config);
+
+cnperfResult_t cnperfStart(cnperfSession_t* session);
+
+cnperfResult_t cnperfStop();
+```
+
+### 14.5 Report 分析入口
+
+```44:72:src/cli/commands/report.cpp
+void Report::startWork() {
+  if (!(m_flag_sortby == "total" || m_flag_sortby == "self" || m_flag_sortby == "calls")) {
+    LOG(EXIT) << "Invalid value '" << m_flag_sortby << "' for --sortby, one of total/self/calls expected.";
+  }
+  // ...
+  std::string const input_file(m_flag_i[0]);
+  m_resource.init(input_file);
+  if (!m_resource.valid()) {
+    LOG(EXIT) << "Failed to load trace data, invalid value \'" << input_file << "\' for input file.";
+  }
+  // ...
+  LOG(INFO) << "Start analysing...";
+```
+
+### 14.6 Generate → SQLite
+
+```54:80:src/cli/commands/generate.cpp
+void Generate::startWork() {
+  // ... 校验输入文件 ...
+  if (m_flag_tmo_analyze) {
+    boost::filesystem::path const to_path(getOutputPath(m_flag_o.empty() ? "cnperf_tmo_analyze.csv" : m_flag_o, ".csv"));
+    generateTmoCsv(input_file, to_path.string());
+  } else {
+    boost::filesystem::path const to_path(getOutputPath(m_flag_o.empty() ? "cnperf_data.db" : m_flag_o, ".db"));
+    if (!generateDbFile(input_file, to_path.string())) {
+```
+
+---
+
+## 15. 相关设计文档索引
+
+| 文档 | 内容 |
+|------|------|
+| [README.md](README.md) | 命令概览、编译测试速查 |
+| [docs/design_docs/top_design/top_design.md](docs/design_docs/top_design/top_design.md) | 历史顶层设计 + 模块划分 |
+| [docs/design_docs/cnperf_trace_flow.md](docs/design_docs/cnperf_trace_flow.md) | CLI / libdltrace / cnperf_api 追踪流程 |
+| [docs/design_docs/session_mode_design.md](docs/design_docs/session_mode_design.md) | Session 模式权威设计 |
+| [docs/design_docs/session_attach_mode_design.md](docs/design_docs/session_attach_mode_design.md) | Attach 注入链设计 |
+| [docs/developer_guide/coding_standards.md](docs/developer_guide/coding_standards.md) | 编码规范（贡献者必读） |
+| [AGENTS.md](AGENTS.md) | AI/自动化开发指引 |
+
+---
+
+## 16. 总结
+
+CNPerf 是一个**分层清晰、以注入式采集为核心**的 MLU 性能工具链：
+
+1. **用户只接触 `cnperf-cli`**，背后由 **libdltrace** 注入目标进程，**libcnperf_api** 承载追踪引擎与 Session。
+2. **Record** 适合“一次运行、一份报告”；**Session + Attach** 适合长期进程、多轮采集与在线接管。
+3. **数据通路**为 Target Tracers → LogManager → Pipe/SHM → Collector Session → `.cnperf-rep` → 离线 `report`/`generate`/GUI。
+4. **设备能力**通过 `mlu_processor` 与 CNPAPI 对接，PMU/Activity/Advisor 等由配置开关组合启用。
+5. **工程质量**体现在独立 offline 构建、ctest 分层测试、以及针对 fork/多进程/UDS 时序的显式同步设计。
+
+阅读代码建议路径：
+
+```text
+main.cpp → command_parser.cpp → record.cpp → trace.cpp
+         → dltrace.cpp → public_api.cpp → trace_env.cpp
+         → session.hpp → 各 tracer → report.cpp / generate.cpp
+```
+
+本文档随版本演进可能需要同步更新；Session/Attach 行为以 `session_*_design.md` 与 `cnperf_trace_flow.md` 为权威补充。

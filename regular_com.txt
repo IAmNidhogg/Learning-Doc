@@ -1,0 +1,38 @@
+###------------------------------------------------------------------------------------------ docker
+# go to dockerfile
+docker build -t my-cnperf-dev:ubuntu22 .
+
+# remove elder docker
+docker rm -f my-cnperf-dev-container
+
+# run the docker
+docker run -itd \
+  --name my-cnperf-dev-container \
+  --cap-add SYS_ADMIN \
+  --security-opt seccomp=unconfined \
+  --security-opt apparmor=unconfined \
+  -v /home/yangchenxin/cnperf:/workspace/cnperf \
+  -w /workspace/cnperf \
+  my-cnperf-dev:ubuntu22
+
+# go into the docker
+docker exec -it my-cnperf-dev-container bash
+
+
+###--------------------------------------------------------------------------------- embeded perfetto
+# 1 get libtrace_processor.a
+cd /home/cambricon/myperf/cnperf-gui/perfetto_demo/embed_demo
+./build.sh
+
+# 2 compile
+cd build
+cd /home/cambricon/myperf/cnperf-gui/build
+cmake .. \
+  -DCNPERF_GUI_ENABLE_TRACE_PROCESSOR=ON \
+  -DCNPERF_TP_ROOT=/home/cambricon/myperf/cnperf-gui/perfetto_demo/perfetto/out/release
+cmake --build . --target cnperf-gui -j"$(nproc)"
+
+# 3 run gui
+cd /home/cambricon/myperf/cnperf-gui/build
+export CNPERF_GUI_USE_TP_FOR_TRACE=1
+./cnperf-gui

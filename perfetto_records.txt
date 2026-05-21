@@ -1,0 +1,19 @@
+### 实现trace_processor内嵌项目内部，解析json和protobuf
+# 截至5-19 11：00
+# 新增文件：
+cmake/trace_processor.cmake // 包静态库，做abi检查
+cmake/trace_processor_link.cmake // 链接静态库，处理符号冲突
+src/e2e_analysis/trace_data_parser/trace_processor_report_dispatch.hpp // TP头文件
+src/e2e_analysis/trace_data_parser/trace_processor_report_dispatch.cpp // TP解析逻辑实现
+
+# 修改文件：
+src/CMakeLists.txt // TP参与编译链接
+src/e2e_analysis/gui_control/CNPerfTimelineController.cpp // 将json和protobuf的加载统一改为TP
+perfetto_demo/embed_demo/build.sh // 生成内嵌功能
+perfetto_demo/perfetto/src/trace_processor/importers/etm/element_cursor.cc // 修复bug
+
+# perfetto_demo内的代码除了perfetto本身之外都上传至个人仓库https://github.com/IAmNidhogg/perfetto_demo.git
+
+### 待解决问题
+输出信息和之前不完全一致；
+添加了鼠标悬停时显示category的功能，后续也需要加上；

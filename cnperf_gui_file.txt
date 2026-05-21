@@ -1,0 +1,916 @@
+# CNPerf-GUI 项目文件构成说明
+
+> **范围**：仓库内自有源码、`docs/`、`test_workspace/` 及构建/打包脚本；**不含** `perfetto_demo/`。  
+> **third_party/**：仅列子模块级说明；`FluentUI-1.6.7`、`zlib`、`protobuf` 等上游树不逐文件展开（vendor 合计约十余万文件）。  
+> **不收录**：`build/`、`node_modules/`、`venv/`、`__pycache__/`。  
+
+格式：**`路径`** — 说明（2～3 句以内）
+
+---
+
+## 仓库根目录
+
+共 **27** 个文件。
+
+- **`.clang-format`** — clang-format 规则，统一 C/C++ 代码排版。
+- **`.clang-tidy`** — clang-tidy 静态检查配置。
+- **`.gitignore`** — Git 忽略规则（构建目录、IDE、本地配置等）。
+- **`.gitlab-ci.yml`** — GitLab CI/CD 流水线定义。
+- **`.gitmodules`** — Git 子模块声明（cnperf、cnpapi、FluentUI 等）。
+- **`.qmlformat.ini`** — qmlformat 格式化配置。
+- **`.qmllint.ini`** — QML Lint 规则配置。
+- **`CLAUDE.md`** — 面向 AI/协作者的仓库约定：构建、测试、代码风格摘要。
+- **`CMakeLists.txt`** — 根 CMake：工程版本、Qt 6.8、子目录、打包与编译选项。
+- **`DOCKER_IMAGE`** — CI/Docker 使用的镜像标识或版本记录。
+- **`PROJECT_FILE_STRUCTURE.md`** — 本文件：逐路径文件构成与说明索引。
+- **`PROJECT_GUIDE.md`** — 项目架构、流程与核心代码说明（不含 perfetto_demo）。
+- **`QtWebEngineProcess.entitlements`** — macOS 下 Qt WebEngine 子进程权限声明。
+- **`README.md`** — 仓库简介、依赖与文档链接入口。
+- **`VERSION`** — GUI 发布版本号（当前 1.8.0），供 CMake/QML 模块使用。
+- **`asan.suppress`** — AddressSanitizer 抑制列表。
+- **`compile.sh`** — 本地构建脚本：Ninja + CMake，支持 Debug/Release/ASan/clang-tidy。
+- **`daily-package.pipeline`** — 每日打包流水线配置（Jenkins/GitLab 等）。
+- **`docker-compose.yml`** — 本地或 CI 用的 Docker Compose 服务定义。
+- **`info.txt`** — 构建/打包附加信息（版本、依赖摘要等）。
+- **`multi_platform_package.pipeline`** — 多平台发布打包流水线配置。
+- **`precheckin.pipeline`** — 提交前检查流水线（编译、静态检查等）。
+- **`qmllint.sh`** — 批量运行 QML Lint 的 Shell 脚本。
+- **`ub.suppress`** — UndefinedBehaviorSanitizer 抑制列表。
+- **`update_vcpkg.py`** — 合并主工程与 cnperf/cnpapi 的 vcpkg.json 依赖项。
+- **`vcpkg.json`** — vcpkg 包依赖清单。
+- **`windows-package.pipeline`** — Windows 安装包构建流水线配置。
+
+## cmake/
+
+共 **6** 个文件。
+
+- **`cmake/git_utils.cmake`** — 从 Git 读取 commit hash、分支名写入构建参数。
+- **`cmake/mac_sign.cmake`** — macOS 应用签名与公证相关 CMake 逻辑。
+- **`cmake/mold.cmake`** — 可选启用 mold 链接器以加速 Linux 链接。
+- **`cmake/sccache.cmake`** — 可选启用 sccache 编译缓存。
+- **`cmake/trace_processor.cmake`** — 可选 Trace Processor 编译开关（实验特性，见 cmake 注释）。
+- **`cmake/trace_processor_link.cmake`** — Trace Processor 静态库链接规则（实验特性）。
+
+## launcher/
+
+共 **3** 个文件。
+
+- **`launcher/CMakeLists.txt`** — 构建 cnperf-gui-launcher 可执行文件。
+- **`launcher/config.h.in`** — 启动器安装路径、库路径等编译期配置模板。
+- **`launcher/main.c`** — Linux 启动器：设置环境变量后 exec 真正的 cnperf-gui（便于 AppImage/打包布局）。
+
+## pack_tools/
+
+共 **13** 个文件。
+
+- **`pack_tools/black_list.txt`** — 打包黑名单（不需分发的路径）。
+- **`pack_tools/changelog`** — 发布包变更日志文本。
+- **`pack_tools/copyright`** — 打包用版权与许可声明。
+- **`pack_tools/file_list.txt`** — 打包包含/排除文件清单。
+- **`pack_tools/generate_dep_list.sh`** — 生成发布包依赖文件列表。
+- **`pack_tools/mac_package.json`** — macOS 打包元数据（bundle id、图标等）。
+- **`pack_tools/pack.bat`** — Windows 安装包打包脚本。
+- **`pack_tools/pack_ng.sh`** — Linux AppImage/DEB 等打包主脚本。
+- **`pack_tools/resource/appimagetool-x86_64.AppImage`** — AppImage 打包工具二进制。
+- **`pack_tools/resource/cnperf-gui.desktop`** — Linux 桌面项：图标、Exec、分类。
+- **`pack_tools/resource/cnperf-gui.png`** — 应用图标 PNG。
+- **`pack_tools/resource/runtime-x86_64`** — Linux 发布用 Qt/依赖运行时目录或链接占位。
+- **`pack_tools/windows.manifest`** — Windows 应用 manifest（DPI、兼容性）。
+
+## docker/
+
+共 **9** 个文件。
+
+- **`docker/build-cnperf-gui-toolset-x86_64-centos.Dockerfile`** — 容器镜像定义：docker/build-cnperf-gui-toolset-x86_64-centos.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/build-cnperf-gui-toolset-x86_64_windows10.bat`** — Windows 容器/工具链构建批处理。
+- **`docker/resource/usr-include-fcntl.h.patch`** — 构建镜像时应用的系统头文件补丁。
+- **`docker/test-cnperf-gui-env-x86_64-centos7.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-centos7.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/test-cnperf-gui-env-x86_64-debian10.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-debian10.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/test-cnperf-gui-env-x86_64-debian12.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-debian12.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/test-cnperf-gui-env-x86_64-ubuntu20.04.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-ubuntu20.04.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/test-cnperf-gui-env-x86_64-ubuntu22.04.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-ubuntu22.04.Dockerfile，用于 CI 构建或跨发行版测试环境。
+- **`docker/test-cnperf-gui-env-x86_64-ubuntu24.04.Dockerfile`** — 容器镜像定义：docker/test-cnperf-gui-env-x86_64-ubuntu24.04.Dockerfile，用于 CI 构建或跨发行版测试环境。
+
+## pipeline/
+
+共 **2** 个文件。
+
+- **`pipeline/daily.pipeline`** — 每日 CI 流水线（构建、测试、产物）。
+- **`pipeline/package_release_check.pipeline`** — 发布前检查流水线（包内容、冒烟测试）。
+
+## tools/
+
+共 **2** 个文件。
+
+- **`tools/prepare_systools_env.py`** — 准备 systool 相关构建/运行环境。
+- **`tools/slim_clang_tidy.sh`** — 对变更文件运行精简版 clang-tidy-diff。
+
+## .claude/
+
+共 **2** 个文件。
+
+- **`.claude/skills/cnperf-gui-ui-automation/SKILL.md`** — Cursor Agent Skill：编写与运行 CNPerf-GUI 集成测试的指南。
+- **`.claude/skills/cnperf-gui-ui-automation/run_pytest_in_vnc.sh`** — 在 VNC 环境中运行 pytest 的辅助脚本（无头 CI 可视化调试）。
+
+## docs/
+
+共 **187** 个文件。
+
+- **`docs/.gitignore`** — 仓库文件：docs/.gitignore。
+- **`docs/build.sh`** — 文档站点或辅助构建脚本。
+- **`docs/cnperf-gui-docker-build-env.md`** — Docker 构建环境说明。
+- **`docs/cnperf-gui-env.md`** — 运行环境与依赖说明。
+- **`docs/cnperf-gui_test_framework_guide.md`** — Spix + pytest 集成测试框架说明。
+- **`docs/code_style.md`** — C++20 编码规范（const、命名、禁止魔法数字等）。
+- **`docs/deploy_on_mac.md`** — macOS 部署、签名与分发。
+- **`docs/design_docs/CNPerf-GUI 支持PMU数据统计设计文档.md`** — 仓库文件：docs/design_docs/CNPerf-GUI 支持PMU数据统计设计文档.md。
+- **`docs/design_docs/inner_env.md`** — 仓库文件：docs/design_docs/inner_env.md。
+- **`docs/design_docs/interactive.md`** — 仓库文件：docs/design_docs/interactive.md。
+- **`docs/developer_guide.md`** — 开发者总览：环境、构建、模块索引。
+- **`docs/doc_scripts/_ext/customdirective.py`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_ext/customdirective.py。
+- **`docs/doc_scripts/_ext/ulem.sty`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_ext/ulem.sty。
+- **`docs/doc_scripts/_static/cnicon.svg`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/cnicon.svg。
+- **`docs/doc_scripts/_static/custom.css`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom.css。
+- **`docs/doc_scripts/_static/custom.js`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom.js。
+- **`docs/doc_scripts/_static/custom_dark.css`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom_dark.css。
+- **`docs/doc_scripts/_static/custom_dark.js`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom_dark.js。
+- **`docs/doc_scripts/_static/custom_light.css`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom_light.css。
+- **`docs/doc_scripts/_static/custom_light.js`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/custom_light.js。
+- **`docs/doc_scripts/_static/searchtools.js`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/searchtools.js。
+- **`docs/doc_scripts/_static/theme_toggle.js`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_static/theme_toggle.js。
+- **`docs/doc_scripts/_templates/layout.html`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/_templates/layout.html。
+- **`docs/doc_scripts/conf_callback.py`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/conf_callback.py。
+- **`docs/doc_scripts/parsejson.py`** — 文档构建脚本或 Sphinx 扩展资源：docs/doc_scripts/parsejson.py。
+- **`docs/images/framework_1.png`** — 文档插图：framework_1.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_10.png`** — 文档插图：framework_10.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_11.png`** — 文档插图：framework_11.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_12.png`** — 文档插图：framework_12.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_2.png`** — 文档插图：framework_2.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_3.png`** — 文档插图：framework_3.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_4.png`** — 文档插图：framework_4.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_5.png`** — 文档插图：framework_5.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_6.png`** — 文档插图：framework_6.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_7.png`** — 文档插图：framework_7.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_8.png`** — 文档插图：framework_8.png，在 RST/HTML 构建中引用。
+- **`docs/images/framework_9.png`** — 文档插图：framework_9.png，在 RST/HTML 构建中引用。
+- **`docs/mac_platform_test.md`** — macOS 平台测试说明。
+- **`docs/packing.md`** — 各平台打包步骤与注意事项。
+- **`docs/release_notes/Makefile`** — 仓库文件：docs/release_notes/Makefile。
+- **`docs/release_notes/chapterbkpaper.pdf`** — 仓库文件：docs/release_notes/chapterbkpaper.pdf。
+- **`docs/release_notes/cnperf_gui.rst`** — 用户/发布文档 RST 源文件：docs/release_notes/cnperf_gui.rst。
+- **`docs/release_notes/conf.json`** — 仓库文件：docs/release_notes/conf.json。
+- **`docs/release_notes/conf.py`** — 仓库文件：docs/release_notes/conf.py。
+- **`docs/release_notes/index.rst`** — 用户/发布文档 RST 源文件：docs/release_notes/index.rst。
+- **`docs/release_notes/logo.png`** — 文档插图：logo.png，在 RST/HTML 构建中引用。
+- **`docs/release_notes/makelatexpdf.sh`** — 仓库文件：docs/release_notes/makelatexpdf.sh。
+- **`docs/statemachine_guide.md`** — SCXML 状态机开发与调试说明。
+- **`docs/theme_convention.md`** — UI 色彩与 Fluent 主题使用约定。
+- **`docs/unittest_guide.md`** — 单元测试目录约定与 Qt Test/gtest 指南。
+- **`docs/user_guide/00_chapter_copyright/copyright_zh.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/00_chapter_copyright/copyright_zh.rst。
+- **`docs/user_guide/01_chapter_changelog/changelog.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/01_chapter_changelog/changelog.rst。
+- **`docs/user_guide/02_chapter_overview/overview.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/02_chapter_overview/overview.rst。
+- **`docs/user_guide/03_chapter_installation/installation.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/03_chapter_installation/installation.rst。
+- **`docs/user_guide/04_chapter_quickstart/images/0_open_report.png`** — 文档插图：0_open_report.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/10_selected.png`** — 文档插图：10_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/11_selected.png`** — 文档插图：11_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/12_timing_config.png`** — 文档插图：12_timing_config.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/13_timing_config_unit.png`** — 文档插图：13_timing_config_unit.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/14_timing_config_filting.png`** — 文档插图：14_timing_config_filting.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/15_event_view_menu.png`** — 文档插图：15_event_view_menu.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/16_event_view_open_chart.png`** — 文档插图：16_event_view_open_chart.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/17_view_color_set.png`** — 文档插图：17_view_color_set.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/1_main_page.png`** — 文档插图：1_main_page.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/2_right_click_treeview.png`** — 文档插图：2_right_click_treeview.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/3_initial_timeline.png`** — 文档插图：3_initial_timeline.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/4_selecting.png`** — 文档插图：4_selecting.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/5_selected.png`** — 文档插图：5_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/6_event_view_description.png`** — 文档插图：6_event_view_description.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/7_timing.png`** — 文档插图：7_timing.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/8_selected.png`** — 文档插图：8_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/images/9_selected.png`** — 文档插图：9_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/04_chapter_quickstart/quickstart.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/04_chapter_quickstart/quickstart.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/3rd_party_lib_trace/images/osrt_bt.png`** — 文档插图：osrt_bt.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/3rd_party_lib_trace/lib_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/3rd_party_lib_trace/lib_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/cambricon_api_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/cambricon_api_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/api_trace.png`** — 文档插图：api_trace.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/cndrv_bt.png`** — 文档插图：cndrv_bt.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/device_task.png`** — 文档插图：device_task.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/flow_events_selected.png`** — 文档插图：flow_events_selected.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/flow_events_switch.png`** — 文档插图：flow_events_switch.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/pin_row_right_menu.png`** — 文档插图：pin_row_right_menu.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cambricon_api_trace/images/pin_row_with_flow_event.png`** — 文档插图：pin_row_with_flow_event.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cnpx_trace/cnpx_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/cnpx_trace/cnpx_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/cnpx_trace/images/device_cnpx.png`** — 文档插图：device_cnpx.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/cnpx_trace/images/host_cnpx.png`** — 文档插图：host_cnpx.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/events_statistics.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/events_statistics/events_statistics.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_0.png`** — 文档插图：events_statistics_0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_1.png`** — 文档插图：events_statistics_1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_2.png`** — 文档插图：events_statistics_2.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_3.png`** — 文档插图：events_statistics_3.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_4.png`** — 文档插图：events_statistics_4.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_5.png`** — 文档插图：events_statistics_5.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_function_statistics.png`** — 文档插图：events_statistics_function_statistics.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_function_trace.png`** — 文档插图：events_statistics_function_trace.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_kernel_statistics.png`** — 文档插图：events_statistics_kernel_statistics.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_kernel_trace.png`** — 文档插图：events_statistics_kernel_trace.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_memory_bytes.png`** — 文档插图：events_statistics_memory_bytes.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_memory_time.png`** — 文档插图：events_statistics_memory_time.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/events_statistics/images/events_statistics_syscall.png`** — 文档插图：events_statistics_syscall.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/expert_system.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/expert_system/expert_system.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-1-0.png`** — 文档插图：expert-1-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-1-1.png`** — 文档插图：expert-1-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-2-0.png`** — 文档插图：expert-2-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-2-1.png`** — 文档插图：expert-2-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-3-0.png`** — 文档插图：expert-3-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-3-1.png`** — 文档插图：expert-3-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-4-0.png`** — 文档插图：expert-4-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-4-1.png`** — 文档插图：expert-4-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-5-0.png`** — 文档插图：expert-5-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-5-1.png`** — 文档插图：expert-5-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-6-0.png`** — 文档插图：expert-6-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-6-1.png`** — 文档插图：expert-6-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-7-0.png`** — 文档插图：expert-7-0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert-7-1.png`** — 文档插图：expert-7-1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert_0.png`** — 文档插图：expert_0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert_1.png`** — 文档插图：expert_1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert_2.png`** — 文档插图：expert_2.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/expert_system/images/expert_3.png`** — 文档插图：expert_3.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/images/add_report.png`** — 文档插图：add_report.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/images/empty_multi_report.png`** — 文档插图：empty_multi_report.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/images/select_end_show_input.png`** — 文档插图：select_end_show_input.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/images/select_offset_mode.png`** — 文档插图：select_offset_mode.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/images/two_report_timeline.png`** — 文档插图：two_report_timeline.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/multi_report/multi_report.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/multi_report/multi_report.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/perf_event_trace/images/backtrace_ctxswitch.png`** — 文档插图：backtrace_ctxswitch.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/perf_event_trace/images/ctxsw_process_tree.png`** — 文档插图：ctxsw_process_tree.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/perf_event_trace/images/ctxsw_system_wide.png`** — 文档插图：ctxsw_system_wide.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/perf_event_trace/perf_event_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/perf_event_trace/perf_event_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/pmu_trace/images/pmu.png`** — 文档插图：pmu.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/pmu_trace/pmu_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/pmu_trace/pmu_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/python_profiling/images/python_bt_sample_point.png`** — 文档插图：python_bt_sample_point.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/python_profiling/images/python_cndrv_osrt_bt.png`** — 文档插图：python_cndrv_osrt_bt.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/python_profiling/images/python_function_trace.png`** — 文档插图：python_function_trace.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/python_profiling/images/python_sampler_bt.png`** — 文档插图：python_sampler_bt.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/python_profiling/python_profiling.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/python_profiling/python_profiling.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/syscall_trace/images/syscall_trace.png`** — 文档插图：syscall_trace.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/05_chapter_timeline_functionality/syscall_trace/syscall_trace.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/syscall_trace/syscall_trace.rst。
+- **`docs/user_guide/05_chapter_timeline_functionality/timeline_functionality.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/05_chapter_timeline_functionality/timeline_functionality.rst。
+- **`docs/user_guide/06_chapter_best_practice/best_practice.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/06_chapter_best_practice/best_practice.rst。
+- **`docs/user_guide/06_chapter_best_practice/figures/e2e_flowchart.png`** — 文档插图：e2e_flowchart.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/op_efficiency_analysis.png`** — 文档插图：op_efficiency_analysis.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/op_efficiency_analysis_setting.png`** — 文档插图：op_efficiency_analysis_setting.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_expand_menu.png`** — 文档插图：timeline_expand_menu.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_expand_view.png`** — 文档插图：timeline_expand_view.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_flow_event_menu.png`** — 文档插图：timeline_flow_event_menu.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_flow_event_tips.png`** — 文档插图：timeline_flow_event_tips.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_flow_event_view.png`** — 文档插图：timeline_flow_event_view.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_gap_overview.png`** — 文档插图：timeline_gap_overview.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_hot_kernel_select.png`** — 文档插图：timeline_hot_kernel_select.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_hot_kernel_view.png`** — 文档插图：timeline_hot_kernel_view.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_kernel_latency.png`** — 文档插图：timeline_kernel_latency.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/06_chapter_best_practice/figures/timeline_open.png`** — 文档插图：timeline_open.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/custom_expert_system.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/07_chapter_custom_expert_system/custom_expert_system.rst。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_0.png`** — 文档插图：custom_expert_system_0.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_1.png`** — 文档插图：custom_expert_system_1.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_10.png`** — 文档插图：custom_expert_system_10.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_2.png`** — 文档插图：custom_expert_system_2.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_3.png`** — 文档插图：custom_expert_system_3.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_4.png`** — 文档插图：custom_expert_system_4.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_5.png`** — 文档插图：custom_expert_system_5.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_6.png`** — 文档插图：custom_expert_system_6.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_7.png`** — 文档插图：custom_expert_system_7.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_8.png`** — 文档插图：custom_expert_system_8.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/07_chapter_custom_expert_system/images/custom_expert_system_9.png`** — 文档插图：custom_expert_system_9.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_01.png`** — 文档插图：kernel_analysis_01.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_02.png`** — 文档插图：kernel_analysis_02.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_03.png`** — 文档插图：kernel_analysis_03.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_04.png`** — 文档插图：kernel_analysis_04.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_05.png`** — 文档插图：kernel_analysis_05.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_06.png`** — 文档插图：kernel_analysis_06.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_07.png`** — 文档插图：kernel_analysis_07.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_08.png`** — 文档插图：kernel_analysis_08.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_09.png`** — 文档插图：kernel_analysis_09.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/images/kernel_analysis_10.png`** — 文档插图：kernel_analysis_10.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/08_chapter_kernel_analysis/kernel_analysis.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/08_chapter_kernel_analysis/kernel_analysis.rst。
+- **`docs/user_guide/08_chapter_kernel_analysis/pipeline.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/08_chapter_kernel_analysis/pipeline.rst。
+- **`docs/user_guide/Makefile`** — 仓库文件：docs/user_guide/Makefile。
+- **`docs/user_guide/_static/custom.css`** — 仓库文件：docs/user_guide/_static/custom.css。
+- **`docs/user_guide/_static/custom.js`** — 仓库文件：docs/user_guide/_static/custom.js。
+- **`docs/user_guide/doc_conf/chapterbkpaper.pdf`** — 仓库文件：docs/user_guide/doc_conf/chapterbkpaper.pdf。
+- **`docs/user_guide/doc_conf/conf.json`** — 仓库文件：docs/user_guide/doc_conf/conf.json。
+- **`docs/user_guide/doc_conf/conf.py`** — 仓库文件：docs/user_guide/doc_conf/conf.py。
+- **`docs/user_guide/doc_conf/logo.png`** — 文档插图：logo.png，在 RST/HTML 构建中引用。
+- **`docs/user_guide/index.rst`** — 用户/发布文档 RST 源文件：docs/user_guide/index.rst。
+- **`docs/user_guide/makelatexpdf.sh`** — 仓库文件：docs/user_guide/makelatexpdf.sh。
+- **`docs/web_project.md`** — Vue3+Vite Web 子工程开发与新增应用流程。
+
+## src/
+
+共 **369** 个文件。
+
+- **`src/.qmlls.ini`** — 仓库文件：src/.qmlls.ini。
+- **`src/CMakeLists.txt`** — 定义 cnperf-gui-lib 静态库、qt_add_qml_module、链接第三方与 cnperf-gui 可执行目标。
+- **`src/build_params.h.in`** — CMake 配置头模板：注入版本号、Git commit、构建类型等编译期常量。
+- **`src/e2e_analysis/expert_system/CNPerfIterationsData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfIterationsData.cpp（CNPerfIterationsData）。
+- **`src/e2e_analysis/expert_system/CNPerfIterationsData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfIterationsData.hpp（CNPerfIterationsData）。
+- **`src/e2e_analysis/expert_system/CNPerfKernelGroupData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfKernelGroupData.cpp（CNPerfKernelGroupData）。
+- **`src/e2e_analysis/expert_system/CNPerfKernelGroupData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfKernelGroupData.hpp（CNPerfKernelGroupData）。
+- **`src/e2e_analysis/expert_system/CNPerfKernelPatternData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfKernelPatternData.cpp（CNPerfKernelPatternData）。
+- **`src/e2e_analysis/expert_system/CNPerfKernelPatternData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfKernelPatternData.hpp（CNPerfKernelPatternData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluFrequencyData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluFrequencyData.cpp（CNPerfMluFrequencyData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluFrequencyData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluFrequencyData.hpp（CNPerfMluFrequencyData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluGapData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluGapData.cpp（CNPerfMluGapData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluGapData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluGapData.hpp（CNPerfMluGapData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluUtilData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluUtilData.cpp（CNPerfMluUtilData）。
+- **`src/e2e_analysis/expert_system/CNPerfMluUtilData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfMluUtilData.hpp（CNPerfMluUtilData）。
+- **`src/e2e_analysis/expert_system/CNPerfOpEfficiencyData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfOpEfficiencyData.cpp（CNPerfOpEfficiencyData）。
+- **`src/e2e_analysis/expert_system/CNPerfOpEfficiencyData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfOpEfficiencyData.hpp（CNPerfOpEfficiencyData）。
+- **`src/e2e_analysis/expert_system/CNPerfOvertimeCommData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfOvertimeCommData.cpp（CNPerfOvertimeCommData）。
+- **`src/e2e_analysis/expert_system/CNPerfOvertimeCommData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfOvertimeCommData.hpp（CNPerfOvertimeCommData）。
+- **`src/e2e_analysis/expert_system/CNPerfTcdpGroupData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfTcdpGroupData.cpp（CNPerfTcdpGroupData）。
+- **`src/e2e_analysis/expert_system/CNPerfTcdpGroupData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfTcdpGroupData.hpp（CNPerfTcdpGroupData）。
+- **`src/e2e_analysis/expert_system/CNPerfTcdpParallelismData.cpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfTcdpParallelismData.cpp（CNPerfTcdpParallelismData）。
+- **`src/e2e_analysis/expert_system/CNPerfTcdpParallelismData.hpp`** — C++ 源码：src/e2e_analysis/expert_system/CNPerfTcdpParallelismData.hpp（CNPerfTcdpParallelismData）。
+- **`src/e2e_analysis/expert_system/expert_common_types.hpp`** — C++ 源码：src/e2e_analysis/expert_system/expert_common_types.hpp（expert_common_types）。
+- **`src/e2e_analysis/expert_system/kernel_consistency_collector.cpp`** — C++ 源码：src/e2e_analysis/expert_system/kernel_consistency_collector.cpp（kernel_consistency_collector）。
+- **`src/e2e_analysis/expert_system/kernel_consistency_collector.hpp`** — C++ 源码：src/e2e_analysis/expert_system/kernel_consistency_collector.hpp（kernel_consistency_collector）。
+- **`src/e2e_analysis/expert_system/kernel_pattern_collector.cpp`** — C++ 源码：src/e2e_analysis/expert_system/kernel_pattern_collector.cpp（kernel_pattern_collector）。
+- **`src/e2e_analysis/expert_system/kernel_pattern_collector.hpp`** — C++ 源码：src/e2e_analysis/expert_system/kernel_pattern_collector.hpp（kernel_pattern_collector）。
+- **`src/e2e_analysis/expert_system/mlu_frequency_collector.cpp`** — C++ 源码：src/e2e_analysis/expert_system/mlu_frequency_collector.cpp（mlu_frequency_collector）。
+- **`src/e2e_analysis/expert_system/mlu_frequency_collector.hpp`** — C++ 源码：src/e2e_analysis/expert_system/mlu_frequency_collector.hpp（mlu_frequency_collector）。
+- **`src/e2e_analysis/expert_system/op_efficiency_analyze.cpp`** — C++ 源码：src/e2e_analysis/expert_system/op_efficiency_analyze.cpp（op_efficiency_analyze）。
+- **`src/e2e_analysis/expert_system/op_efficiency_analyze.hpp`** — C++ 源码：src/e2e_analysis/expert_system/op_efficiency_analyze.hpp（op_efficiency_analyze）。
+- **`src/e2e_analysis/expert_system/pace_collector.cpp`** — C++ 源码：src/e2e_analysis/expert_system/pace_collector.cpp（pace_collector）。
+- **`src/e2e_analysis/expert_system/pace_collector.hpp`** — C++ 源码：src/e2e_analysis/expert_system/pace_collector.hpp（pace_collector）。
+- **`src/e2e_analysis/expert_system/tcdp_collector.cpp`** — C++ 源码：src/e2e_analysis/expert_system/tcdp_collector.cpp（tcdp_collector）。
+- **`src/e2e_analysis/expert_system/tcdp_collector.hpp`** — C++ 源码：src/e2e_analysis/expert_system/tcdp_collector.hpp（tcdp_collector）。
+- **`src/e2e_analysis/gui_control/CNPerfTimelineController.cpp`** — E2E Timeline 主控制器：报告加载、专家搜索、统计与 Web URL。
+- **`src/e2e_analysis/gui_control/CNPerfTimelineController.h`** — E2E Timeline 主控制器：报告加载、专家搜索、统计与 Web URL。
+- **`src/e2e_analysis/gui_control/custom_expert_system_service.cpp`** — C++ 源码：src/e2e_analysis/gui_control/custom_expert_system_service.cpp（custom_expert_system_service）。
+- **`src/e2e_analysis/gui_control/iteration_analysis_service.cpp`** — C++ 源码：src/e2e_analysis/gui_control/iteration_analysis_service.cpp（iteration_analysis_service）。
+- **`src/e2e_analysis/gui_control/pace_analysis_service.cpp`** — C++ 源码：src/e2e_analysis/gui_control/pace_analysis_service.cpp（pace_analysis_service）。
+- **`src/e2e_analysis/gui_control/pmu_data_analysis_service.cpp`** — C++ 源码：src/e2e_analysis/gui_control/pmu_data_analysis_service.cpp（pmu_data_analysis_service）。
+- **`src/e2e_analysis/gui_control/profiler_data_service.cpp`** — C++ 源码：src/e2e_analysis/gui_control/profiler_data_service.cpp（profiler_data_service）。
+- **`src/e2e_analysis/gui_control/timeline_analysis_service.hpp`** — C++ 源码：src/e2e_analysis/gui_control/timeline_analysis_service.hpp（timeline_analysis_service）。
+- **`src/e2e_analysis/model/TimelineBacktraceLayerBase.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineBacktraceLayerBase.hpp（TimelineBacktraceLayerBase）。
+- **`src/e2e_analysis/model/TimelineLayerBackTracePoint.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerBackTracePoint.cpp（TimelineLayerBackTracePoint）。
+- **`src/e2e_analysis/model/TimelineLayerBackTracePoint.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerBackTracePoint.hpp（TimelineLayerBackTracePoint）。
+- **`src/e2e_analysis/model/TimelineLayerCommunicationKernelTask.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerCommunicationKernelTask.hpp（TimelineLayerCommunicationKernelTask）。
+- **`src/e2e_analysis/model/TimelineLayerComputationKernelTask.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerComputationKernelTask.hpp（TimelineLayerComputationKernelTask）。
+- **`src/e2e_analysis/model/TimelineLayerCpuData.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerCpuData.cpp（TimelineLayerCpuData）。
+- **`src/e2e_analysis/model/TimelineLayerCpuData.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerCpuData.hpp（TimelineLayerCpuData）。
+- **`src/e2e_analysis/model/TimelineLayerFrequencyAdjustment.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerFrequencyAdjustment.cpp（TimelineLayerFrequencyAdjustment）。
+- **`src/e2e_analysis/model/TimelineLayerFrequencyAdjustment.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerFrequencyAdjustment.hpp（TimelineLayerFrequencyAdjustment）。
+- **`src/e2e_analysis/model/TimelineLayerMemcpyDtoHTask.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerMemcpyDtoHTask.hpp（TimelineLayerMemcpyDtoHTask）。
+- **`src/e2e_analysis/model/TimelineLayerMemcpyHtoDTask.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerMemcpyHtoDTask.hpp（TimelineLayerMemcpyHtoDTask）。
+- **`src/e2e_analysis/model/TimelineLayerPmuSampleMultipleValue.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerPmuSampleMultipleValue.cpp（TimelineLayerPmuSampleMultipleValue）。
+- **`src/e2e_analysis/model/TimelineLayerPmuSampleMultipleValue.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerPmuSampleMultipleValue.hpp（TimelineLayerPmuSampleMultipleValue）。
+- **`src/e2e_analysis/model/TimelineLayerPythonBacktracePoint.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerPythonBacktracePoint.cpp（TimelineLayerPythonBacktracePoint）。
+- **`src/e2e_analysis/model/TimelineLayerPythonBacktracePoint.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerPythonBacktracePoint.hpp（TimelineLayerPythonBacktracePoint）。
+- **`src/e2e_analysis/model/TimelineLayerThreadWorkingStatus.cpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerThreadWorkingStatus.cpp（TimelineLayerThreadWorkingStatus）。
+- **`src/e2e_analysis/model/TimelineLayerThreadWorkingStatus.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineLayerThreadWorkingStatus.hpp（TimelineLayerThreadWorkingStatus）。
+- **`src/e2e_analysis/model/TimelineThreadWorkingStatusLayerBase.hpp`** — C++ 源码：src/e2e_analysis/model/TimelineThreadWorkingStatusLayerBase.hpp（TimelineThreadWorkingStatusLayerBase）。
+- **`src/e2e_analysis/stats_system/CNPerfStatisticsData.cpp`** — C++ 源码：src/e2e_analysis/stats_system/CNPerfStatisticsData.cpp（CNPerfStatisticsData）。
+- **`src/e2e_analysis/stats_system/CNPerfStatisticsData.hpp`** — C++ 源码：src/e2e_analysis/stats_system/CNPerfStatisticsData.hpp（CNPerfStatisticsData）。
+- **`src/e2e_analysis/stats_system/statistics_collector.cpp`** — C++ 源码：src/e2e_analysis/stats_system/statistics_collector.cpp（statistics_collector）。
+- **`src/e2e_analysis/stats_system/statistics_collector.hpp`** — C++ 源码：src/e2e_analysis/stats_system/statistics_collector.hpp（statistics_collector）。
+- **`src/e2e_analysis/trace_data_parser/json_data_parser.cpp`** — Legacy JSON trace → Timeline 模型。
+- **`src/e2e_analysis/trace_data_parser/json_data_parser.hpp`** — Legacy JSON trace → Timeline 模型。
+- **`src/e2e_analysis/trace_data_parser/parser_util.cpp`** — C++ 源码：src/e2e_analysis/trace_data_parser/parser_util.cpp（parser_util）。
+- **`src/e2e_analysis/trace_data_parser/parser_util.hpp`** — C++ 源码：src/e2e_analysis/trace_data_parser/parser_util.hpp（parser_util）。
+- **`src/e2e_analysis/trace_data_parser/protobuf_data_parser.cpp`** — C++ 源码：src/e2e_analysis/trace_data_parser/protobuf_data_parser.cpp（protobuf_data_parser）。
+- **`src/e2e_analysis/trace_data_parser/protobuf_data_parser.hpp`** — C++ 源码：src/e2e_analysis/trace_data_parser/protobuf_data_parser.hpp（protobuf_data_parser）。
+- **`src/e2e_analysis/trace_data_parser/sqlite_data_parser.cpp`** — SQLite cnperf_data.db → CNPerfTimelineModel 主解析器。
+- **`src/e2e_analysis/trace_data_parser/sqlite_data_parser.hpp`** — SQLite cnperf_data.db → CNPerfTimelineModel 主解析器。
+- **`src/e2e_analysis/trace_data_parser/trace_processor_report_dispatch.cpp`** — JSON/PB 报告分发；默认 legacy JSON 解析（实验 TP 路径不赘述）。
+- **`src/e2e_analysis/trace_data_parser/trace_processor_report_dispatch.hpp`** — JSON/PB 报告分发；默认 legacy JSON 解析（实验 TP 路径不赘述）。
+- **`src/e2e_analysis/trace_data_parser/yyjson_wrapper.hpp`** — C++ 源码：src/e2e_analysis/trace_data_parser/yyjson_wrapper.hpp（yyjson_wrapper）。
+- **`src/entry/control/CNPerfControllerManager.cpp`** — Tab 级 Timeline/Kernel 控制器管理与 dataPath 联动。
+- **`src/entry/control/CNPerfControllerManager.h`** — Tab 级 Timeline/Kernel 控制器管理与 dataPath 联动。
+- **`src/entry/model/CNPerfProjectExplorerModel.cpp`** — C++ 源码：src/entry/model/CNPerfProjectExplorerModel.cpp（CNPerfProjectExplorerModel）。
+- **`src/entry/model/CNPerfProjectExplorerModel.h`** — C++ 源码：src/entry/model/CNPerfProjectExplorerModel.h（CNPerfProjectExplorerModel）。
+- **`src/entry/view/AboutDialog.qml`** — 入口层 QML：关于对话框：版本与版权信息。
+- **`src/entry/view/CNPerfMenuBar.qml`** — 入口层 QML：主菜单栏：打开/创建项目、视图、工具、关于。
+- **`src/entry/view/CNPerfProjectExplorer.qml`** — 入口层 QML：左侧项目树与 ReportManager 入口。
+- **`src/entry/view/CNPerfShortcuts.qml`** — 入口层 QML：快捷键说明或配置界面片段。
+- **`src/entry/view/CNPerfTab.qml`** — 入口层 QML：单项目 Tab：绑定 ControllerManager 与三大分析面板。
+- **`src/entry/view/CNPerfTrainkitViewer.qml`** — 入口层 QML：CNTrainKit JSON 专用 Web 全屏查看容器。
+- **`src/entry/view/DragOpenFiles.qml`** — 入口层 QML：拖放文件/项目到主窗口打开。
+- **`src/entry/view/MainTabbedPane.qml`** — 入口层 QML：右侧 Tab 栏：创建/关闭/切换项目 Tab。
+- **`src/entry/view/ReportManagerDialog.qml`** — 入口层 QML：多报告项目编辑：添加 DB、设置 offset/mode/event。
+- **`src/entry/view/ShortcutRow.qml`** — 入口层 QML：快捷键列表单行展示组件。
+- **`src/entry/view/ToolDialog.qml`** — 入口层 QML：工具窗口入口（隐藏功能、实验项等）。
+- **`src/kernel_analysis/control/CNPerfKernelTimelineCtrl.cpp`** — Kernel 分析主控制器。
+- **`src/kernel_analysis/control/CNPerfKernelTimelineCtrl.h`** — Kernel 分析主控制器。
+- **`src/kernel_analysis/control/advisor_dram_heatmap.cpp`** — C++ 源码：src/kernel_analysis/control/advisor_dram_heatmap.cpp（advisor_dram_heatmap）。
+- **`src/kernel_analysis/control/advisor_dram_heatmap.hpp`** — C++ 源码：src/kernel_analysis/control/advisor_dram_heatmap.hpp（advisor_dram_heatmap）。
+- **`src/kernel_analysis/control/bitfield_block.cpp`** — C++ 源码：src/kernel_analysis/control/bitfield_block.cpp（bitfield_block）。
+- **`src/kernel_analysis/control/bitfield_block.hpp`** — C++ 源码：src/kernel_analysis/control/bitfield_block.hpp（bitfield_block）。
+- **`src/kernel_analysis/control/details_page_service.cpp`** — C++ 源码：src/kernel_analysis/control/details_page_service.cpp（details_page_service）。
+- **`src/kernel_analysis/control/highrate_advisor_processor.cpp`** — C++ 源码：src/kernel_analysis/control/highrate_advisor_processor.cpp（highrate_advisor_processor）。
+- **`src/kernel_analysis/control/highrate_advisor_processor.h`** — C++ 源码：src/kernel_analysis/control/highrate_advisor_processor.h（highrate_advisor_processor）。
+- **`src/kernel_analysis/control/highrate_parser.cpp`** — C++ 源码：src/kernel_analysis/control/highrate_parser.cpp（highrate_parser）。
+- **`src/kernel_analysis/control/highrate_parser.h`** — C++ 源码：src/kernel_analysis/control/highrate_parser.h（highrate_parser）。
+- **`src/kernel_analysis/control/highrate_parser_base.h`** — C++ 源码：src/kernel_analysis/control/highrate_parser_base.h（highrate_parser_base）。
+- **`src/kernel_analysis/control/highrate_parser_impl_legacy.cpp`** — C++ 源码：src/kernel_analysis/control/highrate_parser_impl_legacy.cpp（highrate_parser_impl_legacy）。
+- **`src/kernel_analysis/control/highrate_parser_impl_legacy.h`** — C++ 源码：src/kernel_analysis/control/highrate_parser_impl_legacy.h（highrate_parser_impl_legacy）。
+- **`src/kernel_analysis/control/highrate_parser_legacy.cpp`** — C++ 源码：src/kernel_analysis/control/highrate_parser_legacy.cpp（highrate_parser_legacy）。
+- **`src/kernel_analysis/control/highrate_parser_legacy.h`** — C++ 源码：src/kernel_analysis/control/highrate_parser_legacy.h（highrate_parser_legacy）。
+- **`src/kernel_analysis/control/kernel_analysis_service.cpp`** — C++ 源码：src/kernel_analysis/control/kernel_analysis_service.cpp（kernel_analysis_service）。
+- **`src/kernel_analysis/control/kernel_analysis_service.hpp`** — C++ 源码：src/kernel_analysis/control/kernel_analysis_service.hpp（kernel_analysis_service）。
+- **`src/kernel_analysis/control/memory_workload_analysis_service.cpp`** — C++ 源码：src/kernel_analysis/control/memory_workload_analysis_service.cpp（memory_workload_analysis_service）。
+- **`src/kernel_analysis/control/pc_to_line_helper.cpp`** — C++ 源码：src/kernel_analysis/control/pc_to_line_helper.cpp（pc_to_line_helper）。
+- **`src/kernel_analysis/control/pc_to_line_helper.hpp`** — C++ 源码：src/kernel_analysis/control/pc_to_line_helper.hpp（pc_to_line_helper）。
+- **`src/kernel_analysis/control/roofline_service.cpp`** — C++ 源码：src/kernel_analysis/control/roofline_service.cpp（roofline_service）。
+- **`src/kernel_analysis/control/source_page_service.cpp`** — C++ 源码：src/kernel_analysis/control/source_page_service.cpp（source_page_service）。
+- **`src/kernel_analysis/control/stream_utilization_service.cpp`** — C++ 源码：src/kernel_analysis/control/stream_utilization_service.cpp（stream_utilization_service）。
+- **`src/kernel_analysis/model/cnperf_abstract_table_model.cpp`** — C++ 源码：src/kernel_analysis/model/cnperf_abstract_table_model.cpp（cnperf_abstract_table_model）。
+- **`src/kernel_analysis/model/cnperf_abstract_table_model.hpp`** — C++ 源码：src/kernel_analysis/model/cnperf_abstract_table_model.hpp（cnperf_abstract_table_model）。
+- **`src/kernel_analysis/model/dram_bandwidth_data_model.cpp`** — C++ 源码：src/kernel_analysis/model/dram_bandwidth_data_model.cpp（dram_bandwidth_data_model）。
+- **`src/kernel_analysis/model/dram_bandwidth_data_model.hpp`** — C++ 源码：src/kernel_analysis/model/dram_bandwidth_data_model.hpp（dram_bandwidth_data_model）。
+- **`src/kernel_analysis/model/kernel_analysis_file_list_model.cpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_file_list_model.cpp（kernel_analysis_file_list_model）。
+- **`src/kernel_analysis/model/kernel_analysis_file_list_model.hpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_file_list_model.hpp（kernel_analysis_file_list_model）。
+- **`src/kernel_analysis/model/kernel_analysis_kernel_list_model.cpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_kernel_list_model.cpp（kernel_analysis_kernel_list_model）。
+- **`src/kernel_analysis/model/kernel_analysis_kernel_list_model.hpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_kernel_list_model.hpp（kernel_analysis_kernel_list_model）。
+- **`src/kernel_analysis/model/kernel_analysis_selected_data_model.cpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_selected_data_model.cpp（kernel_analysis_selected_data_model）。
+- **`src/kernel_analysis/model/kernel_analysis_selected_data_model.hpp`** — C++ 源码：src/kernel_analysis/model/kernel_analysis_selected_data_model.hpp（kernel_analysis_selected_data_model）。
+- **`src/kernel_analysis/model/kernel_data.cpp`** — C++ 源码：src/kernel_analysis/model/kernel_data.cpp（kernel_data）。
+- **`src/kernel_analysis/model/kernel_data.hpp`** — C++ 源码：src/kernel_analysis/model/kernel_data.hpp（kernel_data）。
+- **`src/kernel_analysis/model/kernel_data_table_model.cpp`** — C++ 源码：src/kernel_analysis/model/kernel_data_table_model.cpp（kernel_data_table_model）。
+- **`src/kernel_analysis/model/kernel_data_table_model.hpp`** — C++ 源码：src/kernel_analysis/model/kernel_data_table_model.hpp（kernel_data_table_model）。
+- **`src/kernel_analysis/statistics_view/dram_bandwidth_collector.cpp`** — C++ 源码：src/kernel_analysis/statistics_view/dram_bandwidth_collector.cpp（dram_bandwidth_collector）。
+- **`src/kernel_analysis/statistics_view/dram_bandwidth_collector.hpp`** — C++ 源码：src/kernel_analysis/statistics_view/dram_bandwidth_collector.hpp（dram_bandwidth_collector）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerAdvisor.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerAdvisor.hpp（TimelineLayerAdvisor）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerInstantValue.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerInstantValue.cpp（TimelineLayerInstantValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerInstantValue.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerInstantValue.hpp（TimelineLayerInstantValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerInstantValueLegacy.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerInstantValueLegacy.cpp（TimelineLayerInstantValueLegacy）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerInstantValueLegacy.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerInstantValueLegacy.hpp（TimelineLayerInstantValueLegacy）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerPcValue.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerPcValue.cpp（TimelineLayerPcValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerPcValue.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerPcValue.hpp（TimelineLayerPcValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerPcValueLegacy.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerPcValueLegacy.cpp（TimelineLayerPcValueLegacy）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerPcValueLegacy.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerPcValueLegacy.hpp（TimelineLayerPcValueLegacy）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerSparseValue.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerSparseValue.cpp（TimelineLayerSparseValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerSparseValue.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerSparseValue.hpp（TimelineLayerSparseValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerStatusValue.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerStatusValue.cpp（TimelineLayerStatusValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerStatusValue.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerStatusValue.hpp（TimelineLayerStatusValue）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerVirtualPmuSampleBase.cpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerVirtualPmuSampleBase.cpp（TimelineLayerVirtualPmuSampleBase）。
+- **`src/kernel_analysis/timeline_layer/TimelineLayerVirtualPmuSampleBase.hpp`** — C++ 源码：src/kernel_analysis/timeline_layer/TimelineLayerVirtualPmuSampleBase.hpp（TimelineLayerVirtualPmuSampleBase）。
+- **`src/kernel_analysis/view/CollapsePaneHeader.qml`** — QML 视图/组件：src/kernel_analysis/view/CollapsePaneHeader.qml。
+- **`src/kernel_analysis/view/KernelAnalysisDetailsPage.qml`** — QML 视图/组件：src/kernel_analysis/view/KernelAnalysisDetailsPage.qml。
+- **`src/kernel_analysis/view/KernelAnalysisSourcePage.qml`** — QML 视图/组件：src/kernel_analysis/view/KernelAnalysisSourcePage.qml。
+- **`src/kernel_analysis/view/KernelAnalysisTab.qml`** — QML 视图/组件：src/kernel_analysis/view/KernelAnalysisTab.qml。
+- **`src/kernel_analysis/view/KernelAnalysisTable.qml`** — QML 视图/组件：src/kernel_analysis/view/KernelAnalysisTable.qml。
+- **`src/main.cpp`** — 应用程序入口：Qt/WebEngine 初始化、加载 `main.qml`、测试模式下启动 Spix RPC（端口 9000）。
+- **`src/main.qml`** — 根窗口 `FluWindow`：项目浏览器 + 主 Tab、菜单栏、拖放打开与全局快捷键。
+- **`src/scxml/eventsview.scxml`** — 仓库文件：src/scxml/eventsview.scxml。
+- **`src/scxml/timelineview.scxml`** — 仓库文件：src/scxml/timelineview.scxml。
+- **`src/timeline/gui_control/TimelineBaseController.cpp`** — Timeline 异步加载与时间范围控制基类。
+- **`src/timeline/gui_control/TimelineBaseController.h`** — Timeline 异步加载与时间范围控制基类。
+- **`src/timeline/gui_control/operation_detail.cpp`** — C++ 源码：src/timeline/gui_control/operation_detail.cpp（operation_detail）。
+- **`src/timeline/gui_control/operation_detail.h`** — C++ 源码：src/timeline/gui_control/operation_detail.h（operation_detail）。
+- **`src/timeline/gui_control/profiler_detail_data_service.cpp`** — C++ 源码：src/timeline/gui_control/profiler_detail_data_service.cpp（profiler_detail_data_service）。
+- **`src/timeline/model/CNPerfColumnLocationModel.cpp`** — C++ 源码：src/timeline/model/CNPerfColumnLocationModel.cpp（CNPerfColumnLocationModel）。
+- **`src/timeline/model/CNPerfColumnLocationModel.hpp`** — C++ 源码：src/timeline/model/CNPerfColumnLocationModel.hpp（CNPerfColumnLocationModel）。
+- **`src/timeline/model/CNPerfSelectedEventsData.cpp`** — C++ 源码：src/timeline/model/CNPerfSelectedEventsData.cpp（CNPerfSelectedEventsData）。
+- **`src/timeline/model/CNPerfSelectedEventsData.h`** — C++ 源码：src/timeline/model/CNPerfSelectedEventsData.h（CNPerfSelectedEventsData）。
+- **`src/timeline/model/CNPerfStatisticsModelCommon.hpp`** — C++ 源码：src/timeline/model/CNPerfStatisticsModelCommon.hpp（CNPerfStatisticsModelCommon）。
+- **`src/timeline/model/CNPerfTimelineModels.cpp`** — Timeline 根数据模型：时间范围、虚拟根、Flow Event 类型表。
+- **`src/timeline/model/CNPerfTimelineModels.h`** — Timeline 根数据模型：时间范围、虚拟根、Flow Event 类型表。
+- **`src/timeline/model/CNPerfTimelineSubrowListModel.cpp`** — C++ 源码：src/timeline/model/CNPerfTimelineSubrowListModel.cpp（CNPerfTimelineSubrowListModel）。
+- **`src/timeline/model/CNPerfTimelineSubrowListModel.hpp`** — C++ 源码：src/timeline/model/CNPerfTimelineSubrowListModel.hpp（CNPerfTimelineSubrowListModel）。
+- **`src/timeline/model/ColumnMetadata.cpp`** — C++ 源码：src/timeline/model/ColumnMetadata.cpp（ColumnMetadata）。
+- **`src/timeline/model/ColumnMetadata.h`** — C++ 源码：src/timeline/model/ColumnMetadata.h（ColumnMetadata）。
+- **`src/timeline/model/FlowEventCorrelation.hpp`** — C++ 源码：src/timeline/model/FlowEventCorrelation.hpp（FlowEventCorrelation）。
+- **`src/timeline/model/SelectedColumnUpdateInfo.hpp`** — C++ 源码：src/timeline/model/SelectedColumnUpdateInfo.hpp（SelectedColumnUpdateInfo）。
+- **`src/timeline/model/StatisticsModelManager.cpp`** — C++ 源码：src/timeline/model/StatisticsModelManager.cpp（StatisticsModelManager）。
+- **`src/timeline/model/StatisticsModelManager.hpp`** — C++ 源码：src/timeline/model/StatisticsModelManager.hpp（StatisticsModelManager）。
+- **`src/timeline/model/TimeUnitType.hpp`** — C++ 源码：src/timeline/model/TimeUnitType.hpp（TimeUnitType）。
+- **`src/timeline/model/TimelineCategoryProxyModel.cpp`** — C++ 源码：src/timeline/model/TimelineCategoryProxyModel.cpp（TimelineCategoryProxyModel）。
+- **`src/timeline/model/TimelineCategoryProxyModel.hpp`** — C++ 源码：src/timeline/model/TimelineCategoryProxyModel.hpp（TimelineCategoryProxyModel）。
+- **`src/timeline/model/TimelineFilterProxyModel.cpp`** — C++ 源码：src/timeline/model/TimelineFilterProxyModel.cpp（TimelineFilterProxyModel）。
+- **`src/timeline/model/TimelineFilterProxyModel.hpp`** — C++ 源码：src/timeline/model/TimelineFilterProxyModel.hpp（TimelineFilterProxyModel）。
+- **`src/timeline/model/TimelineFlowEventProxy.cpp`** — C++ 源码：src/timeline/model/TimelineFlowEventProxy.cpp（TimelineFlowEventProxy）。
+- **`src/timeline/model/TimelineFlowEventProxy.hpp`** — C++ 源码：src/timeline/model/TimelineFlowEventProxy.hpp（TimelineFlowEventProxy）。
+- **`src/timeline/model/TimelineInstantEventLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelineInstantEventLayerBase.hpp（TimelineInstantEventLayerBase）。
+- **`src/timeline/model/TimelineJsonInstantEventLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelineJsonInstantEventLayerBase.hpp（TimelineJsonInstantEventLayerBase）。
+- **`src/timeline/model/TimelineLayer.cpp`** — C++ 源码：src/timeline/model/TimelineLayer.cpp（TimelineLayer）。
+- **`src/timeline/model/TimelineLayer.hpp`** — C++ 源码：src/timeline/model/TimelineLayer.hpp（TimelineLayer）。
+- **`src/timeline/model/TimelineLayerBase.cpp`** — C++ 源码：src/timeline/model/TimelineLayerBase.cpp（TimelineLayerBase）。
+- **`src/timeline/model/TimelineLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelineLayerBase.hpp（TimelineLayerBase）。
+- **`src/timeline/model/TimelineLayerJsonInstantEvent.cpp`** — C++ 源码：src/timeline/model/TimelineLayerJsonInstantEvent.cpp（TimelineLayerJsonInstantEvent）。
+- **`src/timeline/model/TimelineLayerJsonInstantEvent.hpp`** — C++ 源码：src/timeline/model/TimelineLayerJsonInstantEvent.hpp（TimelineLayerJsonInstantEvent）。
+- **`src/timeline/model/TimelineLayerPmuSampleBase.cpp`** — C++ 源码：src/timeline/model/TimelineLayerPmuSampleBase.cpp（TimelineLayerPmuSampleBase）。
+- **`src/timeline/model/TimelineLayerPmuSampleBase.hpp`** — C++ 源码：src/timeline/model/TimelineLayerPmuSampleBase.hpp（TimelineLayerPmuSampleBase）。
+- **`src/timeline/model/TimelineLayerPmuSampleInterface.cpp`** — C++ 源码：src/timeline/model/TimelineLayerPmuSampleInterface.cpp（TimelineLayerPmuSampleInterface）。
+- **`src/timeline/model/TimelineLayerPmuSampleSingleValue.cpp`** — C++ 源码：src/timeline/model/TimelineLayerPmuSampleSingleValue.cpp（TimelineLayerPmuSampleSingleValue）。
+- **`src/timeline/model/TimelineLayerPmuSampleSingleValue.hpp`** — C++ 源码：src/timeline/model/TimelineLayerPmuSampleSingleValue.hpp（TimelineLayerPmuSampleSingleValue）。
+- **`src/timeline/model/TimelineLayerRealColumnBase.cpp`** — C++ 源码：src/timeline/model/TimelineLayerRealColumnBase.cpp（TimelineLayerRealColumnBase）。
+- **`src/timeline/model/TimelineLayerRealColumnBase.hpp`** — C++ 源码：src/timeline/model/TimelineLayerRealColumnBase.hpp（TimelineLayerRealColumnBase）。
+- **`src/timeline/model/TimelineLayerSelectionStatsProvider.hpp`** — C++ 源码：src/timeline/model/TimelineLayerSelectionStatsProvider.hpp（TimelineLayerSelectionStatsProvider）。
+- **`src/timeline/model/TimelineLayerTaskTrace.cpp`** — C++ 源码：src/timeline/model/TimelineLayerTaskTrace.cpp（TimelineLayerTaskTrace）。
+- **`src/timeline/model/TimelineLayerTaskTrace.hpp`** — C++ 源码：src/timeline/model/TimelineLayerTaskTrace.hpp（TimelineLayerTaskTrace）。
+- **`src/timeline/model/TimelineLayerTaskTraceWithCategory.cpp`** — C++ 源码：src/timeline/model/TimelineLayerTaskTraceWithCategory.cpp（TimelineLayerTaskTraceWithCategory）。
+- **`src/timeline/model/TimelineLayerTaskTraceWithCategory.hpp`** — C++ 源码：src/timeline/model/TimelineLayerTaskTraceWithCategory.hpp（TimelineLayerTaskTraceWithCategory）。
+- **`src/timeline/model/TimelineLayerType.hpp`** — C++ 源码：src/timeline/model/TimelineLayerType.hpp（TimelineLayerType）。
+- **`src/timeline/model/TimelineLayerVirtualColumnBase.hpp`** — C++ 源码：src/timeline/model/TimelineLayerVirtualColumnBase.hpp（TimelineLayerVirtualColumnBase）。
+- **`src/timeline/model/TimelineListProxyModel.cpp`** — C++ 源码：src/timeline/model/TimelineListProxyModel.cpp（TimelineListProxyModel）。
+- **`src/timeline/model/TimelineListProxyModel.hpp`** — C++ 源码：src/timeline/model/TimelineListProxyModel.hpp（TimelineListProxyModel）。
+- **`src/timeline/model/TimelineModelController.cpp`** — C++ 源码：src/timeline/model/TimelineModelController.cpp（TimelineModelController）。
+- **`src/timeline/model/TimelineModelController.hpp`** — C++ 源码：src/timeline/model/TimelineModelController.hpp（TimelineModelController）。
+- **`src/timeline/model/TimelinePinRowProxyModel.cpp`** — C++ 源码：src/timeline/model/TimelinePinRowProxyModel.cpp（TimelinePinRowProxyModel）。
+- **`src/timeline/model/TimelinePinRowProxyModel.hpp`** — C++ 源码：src/timeline/model/TimelinePinRowProxyModel.hpp（TimelinePinRowProxyModel）。
+- **`src/timeline/model/TimelinePmuSampleLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelinePmuSampleLayerBase.hpp（TimelinePmuSampleLayerBase）。
+- **`src/timeline/model/TimelineRow.cpp`** — C++ 源码：src/timeline/model/TimelineRow.cpp（TimelineRow）。
+- **`src/timeline/model/TimelineRow.hpp`** — C++ 源码：src/timeline/model/TimelineRow.hpp（TimelineRow）。
+- **`src/timeline/model/TimelineSearchProxy.cpp`** — C++ 源码：src/timeline/model/TimelineSearchProxy.cpp（TimelineSearchProxy）。
+- **`src/timeline/model/TimelineSearchProxy.hpp`** — C++ 源码：src/timeline/model/TimelineSearchProxy.hpp（TimelineSearchProxy）。
+- **`src/timeline/model/TimelineSelectableLayerBase.cpp`** — C++ 源码：src/timeline/model/TimelineSelectableLayerBase.cpp（TimelineSelectableLayerBase）。
+- **`src/timeline/model/TimelineSelectableLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelineSelectableLayerBase.hpp（TimelineSelectableLayerBase）。
+- **`src/timeline/model/TimelineSelectedColumnProxy.cpp`** — C++ 源码：src/timeline/model/TimelineSelectedColumnProxy.cpp（TimelineSelectedColumnProxy）。
+- **`src/timeline/model/TimelineSelectedColumnProxy.hpp`** — C++ 源码：src/timeline/model/TimelineSelectedColumnProxy.hpp（TimelineSelectedColumnProxy）。
+- **`src/timeline/model/TimelineSubrow.cpp`** — C++ 源码：src/timeline/model/TimelineSubrow.cpp（TimelineSubrow）。
+- **`src/timeline/model/TimelineSubrow.hpp`** — C++ 源码：src/timeline/model/TimelineSubrow.hpp（TimelineSubrow）。
+- **`src/timeline/model/TimelineSubrowColumn.cpp`** — C++ 源码：src/timeline/model/TimelineSubrowColumn.cpp（TimelineSubrowColumn）。
+- **`src/timeline/model/TimelineSubrowColumn.hpp`** — C++ 源码：src/timeline/model/TimelineSubrowColumn.hpp（TimelineSubrowColumn）。
+- **`src/timeline/model/TimelineTaskTraceLayerBase.cpp`** — C++ 源码：src/timeline/model/TimelineTaskTraceLayerBase.cpp（TimelineTaskTraceLayerBase）。
+- **`src/timeline/model/TimelineTaskTraceLayerBase.hpp`** — C++ 源码：src/timeline/model/TimelineTaskTraceLayerBase.hpp（TimelineTaskTraceLayerBase）。
+- **`src/timeline/model/TimelineVirtualPacketSource.hpp`** — C++ 源码：src/timeline/model/TimelineVirtualPacketSource.hpp（TimelineVirtualPacketSource）。
+- **`src/timeline/sinebow_color_generator.h`** — C++ 源码：src/timeline/sinebow_color_generator.h（sinebow_color_generator）。
+- **`src/timeline/view/CNPerfFlowEventRender.cpp`** — C++ 源码：src/timeline/view/CNPerfFlowEventRender.cpp（CNPerfFlowEventRender）。
+- **`src/timeline/view/CNPerfFlowEventRender.hpp`** — C++ 源码：src/timeline/view/CNPerfFlowEventRender.hpp（CNPerfFlowEventRender）。
+- **`src/timeline/view/CNPerfStatisticalChart.qml`** — QML 视图/组件：src/timeline/view/CNPerfStatisticalChart.qml。
+- **`src/timeline/view/CNPerfTimelineRowRenderer.qml`** — Timeline QML：Timeline 行标题与展开控件渲染。
+- **`src/timeline/view/CNPerfTimelineRuler.qml`** — Timeline QML：时间轴顶部刻度尺。
+- **`src/timeline/view/CNperfAnalyseSummaryMetaData.qml`** — QML 视图/组件：src/timeline/view/CNperfAnalyseSummaryMetaData.qml。
+- **`src/timeline/view/CategoryFilter.qml`** — Timeline QML：行分类过滤控件。
+- **`src/timeline/view/EventsViewPane.qml`** — Timeline QML：选中列事件详情与图表入口。
+- **`src/timeline/view/ExpertSystemViewPane.qml`** — Timeline QML：专家建议系统底部/侧边容器与各专家表。
+- **`src/timeline/view/FilterOverlay.qml`** — QML 视图/组件：src/timeline/view/FilterOverlay.qml。
+- **`src/timeline/view/FlowEventsFilter.qml`** — Timeline QML：Flow Event 类型过滤弹出菜单。
+- **`src/timeline/view/GradientEffect.qml`** — QML 视图/组件：src/timeline/view/GradientEffect.qml。
+- **`src/timeline/view/HighlightOverlay.qml`** — QML 视图/组件：src/timeline/view/HighlightOverlay.qml。
+- **`src/timeline/view/PinnedRowColumn.qml`** — QML 视图/组件：src/timeline/view/PinnedRowColumn.qml。
+- **`src/timeline/view/RowSelectDialog.qml`** — Timeline QML：按行/进程/设备筛选 Timeline 行的对话框。
+- **`src/timeline/view/SettingDialog.qml`** — QML 视图/组件：src/timeline/view/SettingDialog.qml。
+- **`src/timeline/view/StatisticsViewPane.qml`** — Timeline QML：统计表视图容器。
+- **`src/timeline/view/TimeLineListItemMouseArea.qml`** — QML 视图/组件：src/timeline/view/TimeLineListItemMouseArea.qml。
+- **`src/timeline/view/TimelineAnalysisTab.qml`** — Timeline QML：Timeline 工作区：工具栏、时间轴、专家/统计/事件子面板。
+- **`src/timeline/view/TimingDashedLine.qml`** — QML 视图/组件：src/timeline/view/TimingDashedLine.qml。
+- **`src/timeline/view/TimingFilterConfig.qml`** — Timeline QML：时间范围过滤配置 UI。
+- **`src/timeline/view/TimingOverlay.qml`** — QML 视图/组件：src/timeline/view/TimingOverlay.qml。
+- **`src/timeline/view/TimingRuler.qml`** — QML 视图/组件：src/timeline/view/TimingRuler.qml。
+- **`src/timeline/view/timelineSubrowRenderer.cpp`** — C++ 源码：src/timeline/view/timelineSubrowRenderer.cpp（timelineSubrowRenderer）。
+- **`src/timeline/view/timelineSubrowRenderer.hpp`** — C++ 源码：src/timeline/view/timelineSubrowRenderer.hpp（timelineSubrowRenderer）。
+- **`src/timeline/view/util.js`** — 仓库文件：src/timeline/view/util.js。
+- **`src/utils/CNPerfApplicationSettings.cpp`** — C++ 源码：src/utils/CNPerfApplicationSettings.cpp（CNPerfApplicationSettings）。
+- **`src/utils/CNPerfApplicationSettings.hpp`** — C++ 源码：src/utils/CNPerfApplicationSettings.hpp（CNPerfApplicationSettings）。
+- **`src/utils/CNPerfColorConfig.cpp`** — C++ 源码：src/utils/CNPerfColorConfig.cpp（CNPerfColorConfig）。
+- **`src/utils/CNPerfColorConfig.hpp`** — C++ 源码：src/utils/CNPerfColorConfig.hpp（CNPerfColorConfig）。
+- **`src/utils/CNPerfFileDialog.cpp`** — C++ 源码：src/utils/CNPerfFileDialog.cpp（CNPerfFileDialog）。
+- **`src/utils/CNPerfFileDialog.hpp`** — C++ 源码：src/utils/CNPerfFileDialog.hpp（CNPerfFileDialog）。
+- **`src/utils/CNPerfKeyBoardEvents.qml`** — QML 视图/组件：src/utils/CNPerfKeyBoardEvents.qml。
+- **`src/utils/CNPerfQmlUtils.cpp`** — C++ 源码：src/utils/CNPerfQmlUtils.cpp（CNPerfQmlUtils）。
+- **`src/utils/CNPerfQmlUtils.hpp`** — C++ 源码：src/utils/CNPerfQmlUtils.hpp（CNPerfQmlUtils）。
+- **`src/utils/CNPerfWindowStateSaver.qml`** — QML 视图/组件：src/utils/CNPerfWindowStateSaver.qml。
+- **`src/utils/GlobalWait.cpp`** — C++ 源码：src/utils/GlobalWait.cpp（GlobalWait）。
+- **`src/utils/GlobalWait.h`** — C++ 源码：src/utils/GlobalWait.h（GlobalWait）。
+- **`src/utils/HiddenFeaturesAuthorization.cpp`** — C++ 源码：src/utils/HiddenFeaturesAuthorization.cpp（HiddenFeaturesAuthorization）。
+- **`src/utils/HiddenFeaturesAuthorization.hpp`** — C++ 源码：src/utils/HiddenFeaturesAuthorization.hpp（HiddenFeaturesAuthorization）。
+- **`src/utils/WatchProgress.cpp`** — C++ 源码：src/utils/WatchProgress.cpp（WatchProgress）。
+- **`src/utils/WatchProgress.hpp`** — C++ 源码：src/utils/WatchProgress.hpp（WatchProgress）。
+- **`src/utils/cnperf_clipboard.cpp`** — C++ 源码：src/utils/cnperf_clipboard.cpp（cnperf_clipboard）。
+- **`src/utils/cnperf_clipboard.hpp`** — C++ 源码：src/utils/cnperf_clipboard.hpp（cnperf_clipboard）。
+- **`src/utils/compressUtil.cpp`** — C++ 源码：src/utils/compressUtil.cpp（compressUtil）。
+- **`src/utils/compressUtil.h`** — C++ 源码：src/utils/compressUtil.h（compressUtil）。
+- **`src/utils/event_replayer.cpp`** — C++ 源码：src/utils/event_replayer.cpp（event_replayer）。
+- **`src/utils/event_replayer.hpp`** — C++ 源码：src/utils/event_replayer.hpp（event_replayer）。
+- **`src/utils/gui_environment_setup.cpp`** — C++ 源码：src/utils/gui_environment_setup.cpp（gui_environment_setup）。
+- **`src/utils/gui_environment_setup.hpp`** — C++ 源码：src/utils/gui_environment_setup.hpp（gui_environment_setup）。
+- **`src/utils/http_server.cpp`** — C++ 源码：src/utils/http_server.cpp（http_server）。
+- **`src/utils/http_server.hpp`** — C++ 源码：src/utils/http_server.hpp（http_server）。
+- **`src/utils/model/CNPerfEventsModel.hpp`** — C++ 源码：src/utils/model/CNPerfEventsModel.hpp（CNPerfEventsModel）。
+- **`src/utils/model/CNPerfJsonTreeViewModel.cpp`** — C++ 源码：src/utils/model/CNPerfJsonTreeViewModel.cpp（CNPerfJsonTreeViewModel）。
+- **`src/utils/model/CNPerfJsonTreeViewModel.hpp`** — C++ 源码：src/utils/model/CNPerfJsonTreeViewModel.hpp（CNPerfJsonTreeViewModel）。
+- **`src/utils/model/CNPerfTableSelection.cpp`** — C++ 源码：src/utils/model/CNPerfTableSelection.cpp（CNPerfTableSelection）。
+- **`src/utils/model/CNPerfTableSelection.hpp`** — C++ 源码：src/utils/model/CNPerfTableSelection.hpp（CNPerfTableSelection）。
+- **`src/utils/qml_inspector.cpp`** — C++ 源码：src/utils/qml_inspector.cpp（qml_inspector）。
+- **`src/utils/qml_inspector.hpp`** — C++ 源码：src/utils/qml_inspector.hpp（qml_inspector）。
+- **`src/utils/radialbar.cpp`** — C++ 源码：src/utils/radialbar.cpp（radialbar）。
+- **`src/utils/radialbar.hpp`** — C++ 源码：src/utils/radialbar.hpp（radialbar）。
+- **`src/utils/report_info.cpp`** — C++ 源码：src/utils/report_info.cpp（report_info）。
+- **`src/utils/report_info.h`** — C++ 源码：src/utils/report_info.h（report_info）。
+- **`src/utils/setting_path.cpp`** — C++ 源码：src/utils/setting_path.cpp（setting_path）。
+- **`src/utils/setting_path.hpp`** — C++ 源码：src/utils/setting_path.hpp（setting_path）。
+- **`src/utils/sqlite_data_reader.cpp`** — C++ 源码：src/utils/sqlite_data_reader.cpp（sqlite_data_reader）。
+- **`src/utils/sqlite_data_reader.hpp`** — C++ 源码：src/utils/sqlite_data_reader.hpp（sqlite_data_reader）。
+- **`src/utils/time_ex.cpp`** — C++ 源码：src/utils/time_ex.cpp（time_ex）。
+- **`src/utils/time_ex.hpp`** — C++ 源码：src/utils/time_ex.hpp（time_ex）。
+- **`src/utils/util.cpp`** — C++ 源码：src/utils/util.cpp（util）。
+- **`src/utils/util.h`** — C++ 源码：src/utils/util.h（util）。
+- **`src/utils/view/BasicTabBar.qml`** — QML 视图/组件：src/utils/view/BasicTabBar.qml。
+- **`src/utils/view/BasicTabButton.qml`** — QML 视图/组件：src/utils/view/BasicTabButton.qml。
+- **`src/utils/view/CNPerfChartsDialog.qml`** — QML 视图/组件：src/utils/view/CNPerfChartsDialog.qml。
+- **`src/utils/view/CNPerfSearchField.qml`** — QML 视图/组件：src/utils/view/CNPerfSearchField.qml。
+- **`src/utils/view/CNPerfSelectedArea.qml`** — QML 视图/组件：src/utils/view/CNPerfSelectedArea.qml。
+- **`src/utils/view/CNPerfSplitView.qml`** — QML 视图/组件：src/utils/view/CNPerfSplitView.qml。
+- **`src/utils/view/CNPerfSubWindow.qml`** — QML 视图/组件：src/utils/view/CNPerfSubWindow.qml。
+- **`src/utils/view/CNPerfSubWindowManager.qml`** — QML 视图/组件：src/utils/view/CNPerfSubWindowManager.qml。
+- **`src/utils/view/CNPerfTimeChart.qml`** — QML 视图/组件：src/utils/view/CNPerfTimeChart.qml。
+- **`src/utils/view/CNPerfToolBar.qml`** — QML 视图/组件：src/utils/view/CNPerfToolBar.qml。
+- **`src/utils/view/CNPerfWebViewer.qml`** — QML 视图/组件：src/utils/view/CNPerfWebViewer.qml。
+- **`src/utils/view/CNPerfWebWindow.qml`** — QML 视图/组件：src/utils/view/CNPerfWebWindow.qml。
+- **`src/utils/view/ExtendHorizontalHeaderView.qml`** — QML 视图/组件：src/utils/view/ExtendHorizontalHeaderView.qml。
+- **`src/utils/view/ExtendTableView.qml`** — QML 视图/组件：src/utils/view/ExtendTableView.qml。
+- **`src/utils/view/HiddenFeatureConfigDialog.qml`** — QML 视图/组件：src/utils/view/HiddenFeatureConfigDialog.qml。
+- **`src/utils/view/JsonTreeview.qml`** — QML 视图/组件：src/utils/view/JsonTreeview.qml。
+- **`src/utils/view/RadioBarShape.qml`** — QML 视图/组件：src/utils/view/RadioBarShape.qml。
+- **`src/utils/view/Triangle.qml`** — QML 视图/组件：src/utils/view/Triangle.qml。
+- **`src/web/.gitignore`** — 仓库文件：src/web/.gitignore。
+- **`src/web/CMakeLists.txt`** — 仓库文件：src/web/CMakeLists.txt。
+- **`src/web/eslint.config.js`** — 仓库文件：src/web/eslint.config.js。
+- **`src/web/index.html`** — 仓库文件：src/web/index.html。
+- **`src/web/package-lock.json`** — 仓库文件：src/web/package-lock.json。
+- **`src/web/package.json`** — npm 依赖与 build 脚本。
+- **`src/web/prettier.config.js`** — 仓库文件：src/web/prettier.config.js。
+- **`src/web/src/app.vue`** — Vue 应用「root」页面/组件：app.vue。
+- **`src/web/src/apps/cntrainkit_analysis/detail/app.vue`** — Vue 应用「cntrainkit_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/cntrainkit_analysis/statistic/app.vue`** — Vue 应用「cntrainkit_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/cntrainkit_analysis/statistic/communication_tab.vue`** — Vue 应用「cntrainkit_analysis」页面/组件：communication_tab.vue。
+- **`src/web/src/apps/cntrainkit_analysis/statistic/computation_tab.vue`** — Vue 应用「cntrainkit_analysis」页面/组件：computation_tab.vue。
+- **`src/web/src/apps/cntrainkit_analysis/statistic/summary_tab.vue`** — Vue 应用「cntrainkit_analysis」页面/组件：summary_tab.vue。
+- **`src/web/src/apps/code_view/app.vue`** — Vue 应用「code_view」页面/组件：app.vue。
+- **`src/web/src/apps/custom_expert_system/app.vue`** — Vue 应用「custom_expert_system」页面/组件：app.vue。
+- **`src/web/src/apps/custom_expert_system/communicate_kernel_statistics.vue`** — Vue 应用「custom_expert_system」页面/组件：communicate_kernel_statistics.vue。
+- **`src/web/src/apps/custom_expert_system/compute_comm_summary.vue`** — Vue 应用「custom_expert_system」页面/组件：compute_comm_summary.vue。
+- **`src/web/src/apps/custom_expert_system/compute_kernel_statistics.vue`** — Vue 应用「custom_expert_system」页面/组件：compute_kernel_statistics.vue。
+- **`src/web/src/apps/custom_expert_system/expert_range_toolbar.vue`** — Vue 应用「custom_expert_system」页面/组件：expert_range_toolbar.vue。
+- **`src/web/src/apps/custom_expert_system/kernel_time_sequence.vue`** — Vue 应用「custom_expert_system」页面/组件：kernel_time_sequence.vue。
+- **`src/web/src/apps/debug_nav/app.vue`** — Vue 应用「debug_nav」页面/组件：app.vue。
+- **`src/web/src/apps/demo/app.vue`** — Vue 应用「demo」页面/组件：app.vue。
+- **`src/web/src/apps/demo/treeItem.vue`** — Vue 应用「demo」页面/组件：treeItem.vue。
+- **`src/web/src/apps/iterations_analysis/app.vue`** — Vue 应用「iterations_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/advisor_dram_heatmap.vue`** — Vue 应用「kernel_analysis」页面/组件：advisor_dram_heatmap.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/advisor_func_data.vue`** — Vue 应用「kernel_analysis」页面/组件：advisor_func_data.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/advisor_loop_data.vue`** — Vue 应用「kernel_analysis」页面/组件：advisor_loop_data.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/advisor_redundant_sync_data_analysis.vue`** — Vue 应用「kernel_analysis」页面/组件：advisor_redundant_sync_data_analysis.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/advisor_spill_data_analysis.vue`** — Vue 应用「kernel_analysis」页面/组件：advisor_spill_data_analysis.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/app.vue`** — Vue 应用「kernel_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/kernel_data_analysis.vue`** — Vue 应用「kernel_analysis」页面/组件：kernel_data_analysis.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/memory_workload_analysis.vue`** — Vue 应用「kernel_analysis」页面/组件：memory_workload_analysis.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/roofline_view.vue`** — Vue 应用「kernel_analysis」页面/组件：roofline_view.vue。
+- **`src/web/src/apps/kernel_analysis/details_page/stream_utilization.vue`** — Vue 应用「kernel_analysis」页面/组件：stream_utilization.vue。
+- **`src/web/src/apps/kernel_analysis/source_page/app.vue`** — Vue 应用「kernel_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/kernel_analysis/source_page/source_metrics_view.vue`** — Vue 应用「kernel_analysis」页面/组件：source_metrics_view.vue。
+- **`src/web/src/apps/pmu_data_analysis/app.vue`** — Vue 应用「pmu_data_analysis」页面/组件：app.vue。
+- **`src/web/src/apps/task_data_analysis/app.vue`** — Vue 应用「task_data_analysis」页面/组件：app.vue。
+- **`src/web/src/components/cnperf_table.vue`** — Vue 应用「root」页面/组件：cnperf_table.vue。
+- **`src/web/src/components/cnperf_treetable.vue`** — Vue 应用「root」页面/组件：cnperf_treetable.vue。
+- **`src/web/src/components/kernel_analysis_table.vue`** — Vue 应用「root」页面/组件：kernel_analysis_table.vue。
+- **`src/web/src/components/keyboardChartControl.js`** — 仓库文件：src/web/src/components/keyboardChartControl.js。
+- **`src/web/src/components/table.vue`** — Vue 应用「root」页面/组件：table.vue。
+- **`src/web/src/main.css`** — 仓库文件：src/web/src/main.css。
+- **`src/web/src/main.js`** — 仓库文件：src/web/src/main.js。
+- **`src/web/src/router.js`** — 仓库文件：src/web/src/router.js。
+- **`src/web/src/stores/code_text.ts`** — 仓库文件：src/web/src/stores/code_text.ts。
+- **`src/web/src/stores/kernel_index.ts`** — 仓库文件：src/web/src/stores/kernel_index.ts。
+- **`src/web/tsconfig.app.json`** — 仓库文件：src/web/tsconfig.app.json。
+- **`src/web/tsconfig.json`** — 仓库文件：src/web/tsconfig.json。
+- **`src/web/tsconfig.node.json`** — 仓库文件：src/web/tsconfig.node.json。
+- **`src/web/vite.config.ts`** — Vite 多应用入口打包配置。
+
+## test_workspace/
+
+共 **202** 个文件。
+
+- **`test_workspace/integration_test/.gitignore`** — 仓库文件：test_workspace/integration_test/.gitignore。
+- **`test_workspace/integration_test/README.md`** — 集成测试说明：环境变量、运行方式、目录结构。
+- **`test_workspace/integration_test/analysis_summary_test.py`** — 集成测试：Analysis Summary 元数据面板。
+- **`test_workspace/integration_test/application_shortcuts_test.py`** — 集成测试：全局快捷键（打开项目、侧栏等）。
+- **`test_workspace/integration_test/auto_screenshot_test.py`** — 集成测试：自动批量截图回归辅助。
+- **`test_workspace/integration_test/base_test.py`** — 集成测试：集成测试基类：公共启动、等待加载、断言工具。
+- **`test_workspace/integration_test/cncl_test.py`** — 集成测试：CNCL 通信相关 trace 展示。
+- **`test_workspace/integration_test/cntrainkit_test.py`** — 集成测试：CNTrainKit 统计/详情 JSON 专用展示路径。
+- **`test_workspace/integration_test/cntrainkit_test1.png`** — 仓库文件：test_workspace/integration_test/cntrainkit_test1.png。
+- **`test_workspace/integration_test/cntrainkit_test2.png`** — 仓库文件：test_workspace/integration_test/cntrainkit_test2.png。
+- **`test_workspace/integration_test/cntrainkit_test3.png`** — 仓库文件：test_workspace/integration_test/cntrainkit_test3.png。
+- **`test_workspace/integration_test/conftest.py`** — pytest fixture：启动 GUI、等待 RPC 端口、Playwright 浏览器实例。
+- **`test_workspace/integration_test/custom_expert_system_test.py`** — 集成测试：自定义专家系统 Web 面板。
+- **`test_workspace/integration_test/data_test.py`** — 集成测试：数据加载、错误库、压缩包等边界用例。
+- **`test_workspace/integration_test/events_statistics_view_test.py`** — 集成测试：函数/Kernel/系统调用等统计视图。
+- **`test_workspace/integration_test/events_view_test.py`** — 集成测试：事件列表面板与图表联动。
+- **`test_workspace/integration_test/exception_db_file_test.py`** — 集成测试：损坏或缺失 domain 的 DB 错误提示。
+- **`test_workspace/integration_test/expert_view_test.py`** — 集成测试：专家建议各子页搜索与跳转 Timeline。
+- **`test_workspace/integration_test/explorer_test.py`** — 集成测试：项目浏览器：打开/切换项目、树节点操作。
+- **`test_workspace/integration_test/failed_info.txt`** — 测试失败时记录的附加诊断信息（本地生成）。
+- **`test_workspace/integration_test/file_dialog_test.py`** — 集成测试：文件对话框与路径选择。
+- **`test_workspace/integration_test/gui_agent.py`** — Spix XML-RPC 封装：QML 路径常量、点击、可见性、截图、HiDPI 坐标。
+- **`test_workspace/integration_test/hidpi_smoke_test.py`** — 集成测试：高 DPI 下控件坐标与截图冒烟测试。
+- **`test_workspace/integration_test/image_similarity_measures/__init__.py`** — 图像相似度子包初始化。
+- **`test_workspace/integration_test/image_similarity_measures/evaluate.py`** — 截图与基线图像相似度评估入口。
+- **`test_workspace/integration_test/image_similarity_measures/quality_metrics.py`** — SSIM/MSE 等图像质量指标实现。
+- **`test_workspace/integration_test/images/cambricon_api_trace/api_trace.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/api_trace.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/cndrv_bt.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/cndrv_bt.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/device_task.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/device_task.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/flow_events_selected.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/flow_events_selected.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/flow_events_switch.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/flow_events_switch.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/pin_row_right_menu.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/pin_row_right_menu.png。
+- **`test_workspace/integration_test/images/cambricon_api_trace/pin_row_with_flow_event.png`** — 仓库文件：test_workspace/integration_test/images/cambricon_api_trace/pin_row_with_flow_event.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/0_open_report.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/0_open_report.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/10_selected.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/10_selected.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/11_selected.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/11_selected.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/12_timing_config.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/12_timing_config.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/13_timing_config_unit.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/13_timing_config_unit.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/14_timing_config_filting.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/14_timing_config_filting.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/1_main_page.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/1_main_page.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/2_right_click_treeview.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/2_right_click_treeview.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/3_initial_timeline.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/3_initial_timeline.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/4_selecting.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/4_selecting.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/5_selected.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/5_selected.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/6_event_view_description.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/6_event_view_description.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/7_timing.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/7_timing.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/8_selected.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/8_selected.png。
+- **`test_workspace/integration_test/images/chapter_quickstart/9_selected.png`** — 仓库文件：test_workspace/integration_test/images/chapter_quickstart/9_selected.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_0.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_0.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_1.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_1.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_2.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_2.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_3.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_3.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_4.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_4.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_5.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_5.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_function_statistics.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_function_statistics.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_function_trace.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_function_trace.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_kernel_statistics.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_kernel_statistics.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_kernel_trace.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_kernel_trace.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_memory_bytes.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_memory_bytes.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_memory_time.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_memory_time.png。
+- **`test_workspace/integration_test/images/events_statistics/events_statistics_syscall.png`** — 仓库文件：test_workspace/integration_test/images/events_statistics/events_statistics_syscall.png。
+- **`test_workspace/integration_test/images/expert_system/expert-1-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-1-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-1-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-1-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert-2-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-2-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-2-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-2-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert-4-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-4-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-4-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-4-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert-5-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-5-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-5-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-5-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert-6-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-6-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-6-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-6-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert-7-0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-7-0.png。
+- **`test_workspace/integration_test/images/expert_system/expert-7-1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert-7-1.png。
+- **`test_workspace/integration_test/images/expert_system/expert_0.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert_0.png。
+- **`test_workspace/integration_test/images/expert_system/expert_1.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert_1.png。
+- **`test_workspace/integration_test/images/expert_system/expert_2.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert_2.png。
+- **`test_workspace/integration_test/images/expert_system/expert_3.png`** — 仓库文件：test_workspace/integration_test/images/expert_system/expert_3.png。
+- **`test_workspace/integration_test/images/multi_report/add_report.png`** — 仓库文件：test_workspace/integration_test/images/multi_report/add_report.png。
+- **`test_workspace/integration_test/images/multi_report/empty_multi_report.png`** — 仓库文件：test_workspace/integration_test/images/multi_report/empty_multi_report.png。
+- **`test_workspace/integration_test/images/multi_report/two_report_timeline.png`** — 仓库文件：test_workspace/integration_test/images/multi_report/two_report_timeline.png。
+- **`test_workspace/integration_test/images/perf_event_trace/backtrace_ctxswitch.png`** — 仓库文件：test_workspace/integration_test/images/perf_event_trace/backtrace_ctxswitch.png。
+- **`test_workspace/integration_test/images/perf_event_trace/ctxsw_process_tree.png`** — 仓库文件：test_workspace/integration_test/images/perf_event_trace/ctxsw_process_tree.png。
+- **`test_workspace/integration_test/images/perf_event_trace/ctxsw_system_wide.png`** — 仓库文件：test_workspace/integration_test/images/perf_event_trace/ctxsw_system_wide.png。
+- **`test_workspace/integration_test/images/syscall_trace/syscall_trace.png`** — 仓库文件：test_workspace/integration_test/images/syscall_trace/syscall_trace.png。
+- **`test_workspace/integration_test/json_test.py`** — 集成测试：JSON trace 与 timechart 兼容路径。
+- **`test_workspace/integration_test/kernel_analysis_test.py`** — 集成测试：Kernel 分析 Tab、列表、详情与 Web 图表。
+- **`test_workspace/integration_test/main_tab_test.py`** — 集成测试：主 Tab 切换与多项目并存。
+- **`test_workspace/integration_test/manage_project_test.py`** — 集成测试：多报告项目创建与管理对话框。
+- **`test_workspace/integration_test/menubar_test.py`** — 集成测试：菜单栏 File/View/Tools 等入口。
+- **`test_workspace/integration_test/protobuf_parse_test.py`** — 集成测试：Protobuf 样本 trace 加载（若启用）。
+- **`test_workspace/integration_test/pytest.ini`** — pytest 配置：标记、路径、默认参数。
+- **`test_workspace/integration_test/requirements.txt`** — Python 测试依赖（pytest、playwright、PIL 等）。
+- **`test_workspace/integration_test/run.sh`** — 批量运行集成测试的入口脚本。
+- **`test_workspace/integration_test/run_partial.sh`** — 按标签或子集运行部分测试用例。
+- **`test_workspace/integration_test/search_function_test.py`** — 集成测试：Timeline 搜索与高亮。
+- **`test_workspace/integration_test/test_dbs/advisor_data_pmu_enabled.cnperf-rep`** — 测试数据样本「advisor_data_pmu_enabled.cnperf-rep」：覆盖 advisor data pmu enabled 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_dmat_fake.db`** — 测试数据样本「advisor_dmat_fake.db」：覆盖 advisor dmat fake 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_func_loop_data.cnperf-rep`** — 测试数据样本「advisor_func_loop_data.cnperf-rep」：覆盖 advisor func loop data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_hubtrace.cnperf-rep`** — 测试数据样本「advisor_hubtrace.cnperf-rep」：覆盖 advisor hubtrace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_timeline.db`** — 测试数据样本「advisor_timeline.db」：覆盖 advisor timeline 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_timeline_depends.cnperf-rep`** — 测试数据样本「advisor_timeline_depends.cnperf-rep」：覆盖 advisor timeline depends 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/advisor_timeline_depends.db`** — 测试数据样本「advisor_timeline_depends.db」：覆盖 advisor timeline depends 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cannotread.tar.gz`** — 测试数据样本「cannotread.tar.gz」：覆盖 cannotread.tar 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cluster_analysis_megatron_lm.db`** — 测试数据样本「cluster_analysis_megatron_lm.db」：覆盖 cluster analysis megatron lm 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data.db`** — 测试数据样本「cnperf_data.db」：覆盖 data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_backtrace.db`** — 测试数据样本「cnperf_data_backtrace.db」：覆盖 backtrace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_cncl.db`** — 测试数据样本「cnperf_data_cncl.db」：覆盖 cncl 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_cndrv_osrt_backtrace.db`** — 测试数据样本「cnperf_data_cndrv_osrt_backtrace.db」：覆盖 cndrv osrt backtrace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_cnvs_peak_performance.db`** — 测试数据样本「cnperf_data_cnvs_peak_performance.db」：覆盖 cnvs peak performance 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_comm.db`** — 测试数据样本「cnperf_data_comm.db」：覆盖 comm 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_cpuctxsw`** — 测试数据样本「cnperf_data_cpuctxsw」：覆盖 cpuctxsw 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_cpuctxsw.cnperf-rep`** — 测试数据样本「cnperf_data_cpuctxsw.cnperf-rep」：覆盖 cpuctxsw 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_custom_expert_system.cnperf-rep`** — 测试数据样本「cnperf_data_custom_expert_system.cnperf-rep」：覆盖 custom expert system 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_empty_file.db`** — 测试数据样本「cnperf_data_empty_file.db」：覆盖 empty file 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_enlarge_column.json`** — 测试数据样本「cnperf_data_enlarge_column.json」：覆盖 enlarge column 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_flow_event.json`** — 测试数据样本「cnperf_data_flow_event.json」：覆盖 flow event 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_frequence_adjustment.db`** — 测试数据样本「cnperf_data_frequence_adjustment.db」：覆盖 frequence adjustment 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_kernel_analysis.db`** — 测试数据样本「cnperf_data_kernel_analysis.db」：覆盖 kernel analysis 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_kernel_analysis_empty_block.cnperf-rep`** — 测试数据样本「cnperf_data_kernel_analysis_empty_block.cnperf-rep」：覆盖 kernel analysis empty block 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_kernel_pattern.db`** — 测试数据样本「cnperf_data_kernel_pattern.db」：覆盖 kernel pattern 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_kernel_pipeline.db`** — 测试数据样本「cnperf_data_kernel_pipeline.db」：覆盖 kernel pipeline 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_metadata_event.json`** — 测试数据样本「cnperf_data_metadata_event.json」：覆盖 metadata event 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_metadata_event_failed.json`** — 测试数据样本「cnperf_data_metadata_event_failed.json」：覆盖 metadata event failed 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_new.cnperf-rep`** — 测试数据样本「cnperf_data_new.cnperf-rep」：覆盖 new 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_not_have_domain_information.db`** — 测试数据样本「cnperf_data_not_have_domain_information.db」：覆盖 not have domain information 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_only_total_cycles.cnperf-rep`** — 测试数据样本「cnperf_data_only_total_cycles.cnperf-rep」：覆盖 only total cycles 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_op_analyze.cnperf-rep`** — 测试数据样本「cnperf_data_op_analyze.cnperf-rep」：覆盖 op analyze 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_op_range.db`** — 测试数据样本「cnperf_data_op_range.db」：覆盖 op range 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pace.db`** — 测试数据样本「cnperf_data_pace.db」：覆盖 pace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_parse_failed.json`** — 测试数据样本「cnperf_data_parse_failed.json」：覆盖 parse failed 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pybt`** — 测试数据样本「cnperf_data_pybt」：覆盖 pybt 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pybt.cnperf-rep`** — 测试数据样本「cnperf_data_pybt.cnperf-rep」：覆盖 pybt 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pybt_multithread.cnperf-rep`** — 测试数据样本「cnperf_data_pybt_multithread.cnperf-rep」：覆盖 pybt multithread 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pybt_pysample.cnperf-rep`** — 测试数据样本「cnperf_data_pybt_pysample.cnperf-rep」：覆盖 pybt pysample 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_pybt_smalldepth.cnperf-rep`** — 测试数据样本「cnperf_data_pybt_smalldepth.cnperf-rep」：覆盖 pybt smalldepth 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_python_backtrace.cnperf-rep`** — 测试数据样本「cnperf_data_python_backtrace.cnperf-rep」：覆盖 python backtrace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_statistics_view.cnperf-rep`** — 测试数据样本「cnperf_data_statistics_view.cnperf-rep」：覆盖 statistics view 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_syscall.cnperf-rep`** — 测试数据样本「cnperf_data_syscall.cnperf-rep」：覆盖 syscall 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_system_call.cnperf-rep`** — 测试数据样本「cnperf_data_system_call.cnperf-rep」：覆盖 system call 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_systool_4564.cnperf-rep`** — 测试数据样本「cnperf_data_systool_4564.cnperf-rep」：覆盖 systool 4564 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_systool_4703_one.db`** — 测试数据样本「cnperf_data_systool_4703_one.db」：覆盖 systool 4703 one 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_systool_4703_two.db`** — 测试数据样本「cnperf_data_systool_4703_two.db」：覆盖 systool 4703 two 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_test.db`** — 测试数据样本「cnperf_data_test.db」：覆盖 test 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_trainkit.db`** — 测试数据样本「cnperf_data_trainkit.db」：覆盖 trainkit 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_very_large.db`** — 测试数据样本「cnperf_data_very_large.db」：覆盖 very large 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_data_zstdcompressed.cnperf-rep`** — 测试数据样本「cnperf_data_zstdcompressed.cnperf-rep」：覆盖 zstdcompressed 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_framework_range.cnperf-rep`** — 测试数据样本「cnperf_framework_range.cnperf-rep」：覆盖 framework range 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_instant_events.json`** — 测试数据样本「cnperf_instant_events.json」：覆盖 instant events 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_jpu_vpps_data.cnperf-rep`** — 测试数据样本「cnperf_jpu_vpps_data.cnperf-rep」：覆盖 jpu vpps data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_op_analysis_extra_data_with_newline.db`** — 测试数据样本「cnperf_op_analysis_extra_data_with_newline.db」：覆盖 op analysis extra data with newline 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_prepare_tables.db`** — 测试数据样本「cnperf_prepare_tables.db」：覆盖 prepare tables 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnperf_sampler_data.db`** — 测试数据样本「cnperf_sampler_data.db」：覆盖 sampler data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cntrainkit_iteration_information.json`** — 测试数据样本「cntrainkit_iteration_information.json」：覆盖 cntrainkit iteration information 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cntrainkit_step_detail_information.json`** — 测试数据样本「cntrainkit_step_detail_information.json」：覆盖 cntrainkit step detail information 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cnvs_peak_performance_580_pmu_enabled.db`** — 测试数据样本「cnvs_peak_performance_580_pmu_enabled.db」：覆盖 cnvs peak performance 580 pmu enabled 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/cycle_time_unit.json`** — 测试数据样本「cycle_time_unit.json」：覆盖 cycle time unit 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/flow_event_step_1ton.json`** — 测试数据样本「flow_event_step_1ton.json」：覆盖 flow event step 1ton 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/highrate_cycle_height.cnperf-rep`** — 测试数据样本「highrate_cycle_height.cnperf-rep」：覆盖 highrate cycle height 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/highrate_monitor.cnperf-rep`** — 测试数据样本「highrate_monitor.cnperf-rep」：覆盖 highrate monitor 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/hubtrace_timeline_kernel_replay.cnperf-rep`** — 测试数据样本「hubtrace_timeline_kernel_replay.cnperf-rep」：覆盖 hubtrace timeline kernel replay 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/inline_callstack.cnperf-rep`** — 测试数据样本「inline_callstack.cnperf-rep」：覆盖 inline callstack 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/kernel_pipeline_timeline.cnperf-rep`** — 测试数据样本「kernel_pipeline_timeline.cnperf-rep」：覆盖 kernel pipeline timeline 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/multi_reports/torch_profiler/cnperf_data0.db`** — 测试数据样本「cnperf_data0.db」：覆盖 data0 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/multi_reports/torch_profiler/cnperf_data1.db`** — 测试数据样本「cnperf_data1.db」：覆盖 data1 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/no_highrate_pmu_generated_by_cnperf_6.2.cnperf-rep`** — 测试数据样本「no_highrate_pmu_generated_by_cnperf_6.2.cnperf-rep」：覆盖 no highrate pmu generated by 6.2 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/no_valid_highrate_pmu_data.db`** — 测试数据样本「no_valid_highrate_pmu_data.db」：覆盖 no valid highrate pmu data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/protobuf/counter.pb`** — 测试数据样本「counter.pb」：覆盖 counter 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/protobuf/counter.pbtxt`** — 测试数据样本「counter.pbtxt」：覆盖 counter 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/protobuf/slice_event.pb`** — 测试数据样本「slice_event.pb」：覆盖 slice event 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/protobuf/slice_event.pbtxt`** — 测试数据样本「slice_event.pbtxt」：覆盖 slice event 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/python_function_trace.cnperf-rep`** — 测试数据样本「python_function_trace.cnperf-rep」：覆盖 python function trace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/1758697471_420.tf.trace.json`** — 测试数据样本「1758697471_420.tf.trace.json」：覆盖 1758697471 420.tf.trace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/base-runner_var_log_tiger_worker_0.step_50335003_plugins_profile_2025_05_26_15_53_21_g340-cd51-4b00-9375-879d-2d5e-addf.xplane.pb.json`** — 测试数据样本「base-runner_var_log_tiger_worker_0.step_50335003_plugins_profile_2025_05_26_15_53_21_g340-cd51-4b00-9375-879d-2d5e-addf.xplane.pb.json」：覆盖 base-runner var log tiger worker 0.step 50335003 plugins profile 2025 05 26 15 53 21 g340-cd51-4b00-9375-879d-2d5e-addf.xplane.pb 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/l20.pt.trace.json`** — 测试数据样本「l20.pt.trace.json」：覆盖 l20.pt.trace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/moe-tmp-0423.pt.trace.json`** — 测试数据样本「moe-tmp-0423.pt.trace.json」：覆盖 moe-tmp-0423.pt.trace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/msprof_0_1_20240516075437.json`** — 测试数据样本「msprof_0_1_20240516075437.json」：覆盖 msprof 0 1 20240516075437 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/real_json/trace.json`** — 测试数据样本「trace.json」：覆盖 trace 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/test.tar.gz`** — 测试数据样本「test.tar.gz」：覆盖 test.tar 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/thousands_flowevents.db`** — 测试数据样本「thousands_flowevents.db」：覆盖 thousands flowevents 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/timechart_data.json`** — 测试数据样本「timechart_data.json」：覆盖 timechart data 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/timechart_data_0407_with_time_unit.json`** — 测试数据样本「timechart_data_0407_with_time_unit.json」：覆盖 timechart data 0407 with time unit 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/timechart_data_error_file.json`** — 测试数据样本「timechart_data_error_file.json」：覆盖 timechart data error file 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_dbs/timechart_data_with_cnperf_ts_unit_setting.json`** — 测试数据样本「timechart_data_with_cnperf_ts_unit_setting.json」：覆盖 timechart data with ts unit setting 场景的 DB/JSON/压缩包。
+- **`test_workspace/integration_test/test_pics/cluster-communication-1-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-1-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-communication-1-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-1-table.png。
+- **`test_workspace/integration_test/test_pics/cluster-communication-2-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-2-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-communication-2-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-2-table.png。
+- **`test_workspace/integration_test/test_pics/cluster-communication-3-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-3-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-communication-3-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-communication-3-table.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-1-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-1-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-1-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-1-table.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-2-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-2-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-2-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-2-table.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-3-chart.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-3-chart.png。
+- **`test_workspace/integration_test/test_pics/cluster-summary-3-table.png`** — 仓库文件：test_workspace/integration_test/test_pics/cluster-summary-3-table.png。
+- **`test_workspace/integration_test/test_pics/highrate_cycle_height.png`** — 仓库文件：test_workspace/integration_test/test_pics/highrate_cycle_height.png。
+- **`test_workspace/integration_test/test_pics/kernel_analysis_roofline.png`** — 仓库文件：test_workspace/integration_test/test_pics/kernel_analysis_roofline.png。
+- **`test_workspace/integration_test/test_pics/kernel_analysis_stream_utilization.png`** — 仓库文件：test_workspace/integration_test/test_pics/kernel_analysis_stream_utilization.png。
+- **`test_workspace/integration_test/test_pics/taskdata-openchart-duration.png`** — 仓库文件：test_workspace/integration_test/test_pics/taskdata-openchart-duration.png。
+- **`test_workspace/integration_test/test_pics/taskdata-openchart-starttime.png`** — 仓库文件：test_workspace/integration_test/test_pics/taskdata-openchart-starttime.png。
+- **`test_workspace/integration_test/timeline_view_test.py`** — 集成测试：Timeline 主视图：缩放、选择、Flow Event、行过滤等。
+- **`test_workspace/integration_test/tmp/test_cntrainkit_profile_data0/stdout.log`** — 仓库文件：test_workspace/integration_test/tmp/test_cntrainkit_profile_data0/stdout.log。
+
+## third_party/（子模块概览）
+
+以下目录为 Git 子模块或 vendor 拷贝；**除 cnperf/cnpapi 外不逐文件列举**内部源码。
+
+- **`third_party/FluentUI-1.6.7/`** — Fluent 风格 Qt Quick 控件静态库。
+- **`third_party/abseil-cpp/`** — Abseil（传递依赖）。
+- **`third_party/anyrpc/`** — XML-RPC，供 Spix 使用。
+- **`third_party/cnpapi/`** — 采集 API 与 hook；GUI 链接 `cnpapi_offline`。
+- **`third_party/cnperf/`** — CNPerf 核心：offline SQLite 读取、CLI、API；GUI 链接 `cnperf_offline`。
+- **`third_party/cpp-httplib/`** — 内嵌 HTTP 静态服务。
+- **`third_party/fmt/`** — {fmt} 格式化库。
+- **`third_party/json/`** — nlohmann/json。
+- **`third_party/mimalloc/`** — 可选分配器。
+- **`third_party/protobuf/`** — Protobuf 编译依赖。
+- **`third_party/protos/`** — Cambricon .proto → cnperf-protos-lib。
+- **`third_party/range-v3/`** — 范围库。
+- **`third_party/simdjson/`** — JSON（传递依赖）。
+- **`third_party/spix-0.7/`** — QML UI 自动化（集成测试）。
+- **`third_party/systool_utils/`** — 日志、SQLite、zstd 等系统工具。
+- **`third_party/yyjson/`** — JSON trace 解析。
+- **`third_party/zlib/`** — 压缩库完整上游树。
+
+### cnperf / cnpapi 中与 GUI 直接相关的子目录
+
+- **`third_party/cnperf/src/offline/`** — SQL 文件读取、设备分析、专家建议查询实现。
+- **`third_party/cnperf/include/cnperf/`** — 对外 C++ API 头文件。
+- **`third_party/cnperf/CMakeLists.txt`** — 子模块构建入口。
+- **`third_party/cnpapi/cnpapi_hooklib/`** — 各运行时库 hook 与头文件。
+- **`third_party/cnpapi/CMakeLists.txt`** — 子模块构建入口。

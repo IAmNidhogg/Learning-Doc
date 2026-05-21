@@ -1,0 +1,1089 @@
+# CNPerf-GUI 项目架构与开发指南
+
+> 版本：1.8.0（见 `VERSION`）  
+> 文档范围：CNPerf-GUI 主工程（`src/`、`test_workspace/`、`docs/` 等）。**不包含** `perfetto_demo/` 及 Perfetto Trace Processor 相关实现细节（该部分尚在开发中）。
+
+---
+
+## 目录
+
+1. [背景与定位](#1-背景与定位)
+2. [设计目标与能力边界](#2-设计目标与能力边界)
+3. [技术栈与依赖](#3-技术栈与依赖)
+4. [仓库目录结构](#4-仓库目录结构)
+5. [系统架构总览](#5-系统架构总览)
+6. [构建与产物](#6-构建与产物)
+7. [应用启动流程](#7-应用启动流程)
+8. [项目与数据加载流程](#8-项目与数据加载流程)
+9. [Trace 解析与 Timeline 模型](#9-trace-解析与-timeline-模型)
+10. [UI 分层与模块职责](#10-ui-分层与模块职责)
+11. [端到端分析（E2E）](#11-端到端分析e2e)
+12. [单算子 / Kernel 分析](#12-单算子--kernel-分析)
+13. [嵌入式 Web 图表](#13-嵌入式-web-图表)
+14. [状态机与交互](#14-状态机与交互)
+15. [测试体系](#15-测试体系)
+16. [核心代码索引](#16-核心代码索引)
+17. [总结](#17-总结)
+
+---
+
+## 1. 背景与定位
+
+### 1.1 CNPerf 生态
+
+**CNPerf**（Cambricon Performance Profiler，寒武纪性能分析器）是面向 Cambricon MLU 等硬件的性能采集与分析工具链。用户通过 **cnperf-cli** 在训练或推理过程中采集性能数据，输出包括：
+
+- **SQLite 数据库**（`cnperf_data.db` 等）：当前主推、与 CLI 跨版本兼容的日志格式；
+- **JSON Trace**：兼容 Chrome Tracing 风格的旧版或第三方 trace；
+- **多报告项目**：将多份日志合并到同一 Timeline，用于多机多卡、多进程对时分析。
+
+### 1.2 CNPerf-GUI 的角色
+
+**CNPerf-GUI** 是 CNPerf 的**桌面图形化可视化前端**，承担：
+
+| 场景 | 说明 |
+|------|------|
+| **E2E 调优** | 多卡/分布式时间线、专家建议、函数/系统调用统计、事件视图等 |
+| **单算子调优** | Kernel 列表、高采样 PMU、Roofline、源码与详情页等 |
+
+其定位是替代或增强基于 Chrome Tracing 的手工分析流程，在 Windows / Linux / macOS 上提供统一的本地分析体验。
+
+### 1.3 与上下游的关系
+
+```mermaid
+flowchart LR
+  subgraph collect [采集侧]
+    app[用户应用 / 框架]
+    cli[cnperf-cli]
+  end
+
+  subgraph data [数据产物]
+    db[(cnperf_data.db)]
+    json[JSON trace]
+    proj[项目 JSON]
+  end
+
+  subgraph gui [CNPerf-GUI]
+    parse[Trace 解析]
+    model[Timeline 模型]
+    view[QML 视图]
+    web[Vue 图表]
+  end
+
+  app --> cli
+  cli --> db
+  cli --> json
+  cli --> proj
+  db --> parse
+  json --> parse
+  proj --> parse
+  parse --> model
+  model --> view
+  model --> web
+```
+
+---
+
+## 2. 设计目标与能力边界
+
+依据 `README.md` 与 `docs/user_guide/02_chapter_overview/overview.rst`，当前设计目标包括：
+
+- 在 **Windows、Linux、macOS** 上运行；
+- 与 **cnperf-cli** 通过 SQLite 等格式实现**跨版本日志兼容**；
+- 支持 **任意规模** 日志（在内存允许下，可达数十 GiB 量级）；
+- 同一 Timeline 内展示**多份日志**，多机场景下支持**自动/按事件对时**；
+- 内置**专家建议系统**，对 MLU 空档、利用率、算子效率等问题做自动化检索；
+- 支持 **Kernel 分析**、**统计视图**、**CNPX / PMU / Python** 等专项 trace 能力（见用户手册各章节）。
+
+**本文档不涵盖**：Perfetto Trace Processor 嵌入路径、`perfetto_demo/` 实验代码及相关 CMake 选项的详细设计。
+
+---
+
+## 3. 技术栈与依赖
+
+### 3.1 语言与框架
+
+| 类别 | 选型 | 说明 |
+|------|------|------|
+| 语言 | C++20 | `CMAKE_CXX_STANDARD 20` |
+| UI 框架 | Qt 6.8+ | Quick、QuickControls2、Widgets、Scxml、StateMachine、WebEngineQuick、Concurrent |
+| QML 模块 | URI `cnperf` | 版本与 `VERSION` 一致（当前 1.8.0） |
+| 界面库 | FluentUI 1.6.7 | 静态插件 `fluentuiplugin` |
+| 前端 | Vue 3 + Vite | `src/web/`，由 CMake 触发 `npm run build` |
+| 构建 | CMake 3.21+、Ninja | `compile.sh` 封装 |
+
+### 3.2 主要第三方库
+
+| 库 | 用途 |
+|----|------|
+| `cnperf_offline` / `cnpapi_offline` | 离线读 SQLite、设备分析、专家建议查询 |
+| Boost (filesystem, outcome, nowide, …) | 文件系统、错误处理、Unicode 路径 |
+| nlohmann_json / yyjson | 项目元数据、JSON trace |
+| range-v3 | 范围算法 |
+| fmt | 格式化 |
+| httplib | 内嵌 HTTP 静态服务 |
+| protobuf (`cnperf-protos-lib`) | 部分 trace / 协议 |
+| Spix + anyrpc（Unix） | 集成测试 RPC 自动化 |
+
+### 3.3 注册与元对象
+
+C++ 类型通过 Qt 6 的 **`QML_ELEMENT` / `QML_SINGLETON`** 注册到 QML 模块 `cnperf`，无需在 `main.cpp` 中手写 `qmlRegisterType`。QML 侧 `import cnperf` 即可使用控制器与模型类。
+
+---
+
+## 4. 仓库目录结构
+
+### 4.1 顶层目录
+
+```
+cnperf-gui/
+├── src/                    # 应用源码（QML + C++）
+├── third_party/            # 子模块：cnperf、cnpapi、FluentUI、spix、protobuf 等
+├── cmake/                  # 构建辅助（sccache、mold、git 信息等）
+├── docs/                   # 开发文档与用户手册（RST）
+├── test_workspace/         # 集成测试（pytest + Spix）
+├── launcher/               # Linux 启动器（cnperf-gui-launcher）
+├── pack_tools/             # 打包（DEB/RPM/mac）
+├── compile.sh              # 一键配置与编译
+├── CMakeLists.txt          # 根 CMake
+├── VERSION                 # 版本号
+└── vcpkg.json              # 依赖描述（与 cnperf/cnpapi 合并）
+```
+
+> `perfetto_demo/` 为独立实验目录，**不属于** 当前产品架构说明范围。
+
+### 4.2 `src/` 模块划分
+
+各业务域遵循 **`model/` · `view/` · `control/`（或 `gui_control/`）** 的分层约定：
+
+| 目录 | 职责 |
+|------|------|
+| `entry/` | 主窗口壳层：项目浏览器、多 Tab、菜单、快捷键 |
+| `e2e_analysis/` | E2E 数据：trace 解析、Timeline 控制器、专家建议、统计 |
+| `timeline/` | 通用 Timeline 引擎：模型、代理模型、画布、工具栏、SCXML 驱动视图 |
+| `kernel_analysis/` | Kernel 列表、PMU、Roofline、详情/源码 Web 页 |
+| `utils/` | QML 工具单例、HTTP 服务、设置、对话框、报告元数据 |
+| `scxml/` | Timeline / Events 交互状态机定义 |
+| `web/` | Vue 应用，构建产物供 WebEngine 加载 |
+| `main.cpp` / `main.qml` | 进程入口与根窗口 |
+
+```mermaid
+flowchart TB
+  subgraph entry [entry]
+    E1[CNPerfProjectExplorer]
+    E2[MainTabbedPane / CNPerfTab]
+    E3[CNPerfControllerManager]
+  end
+
+  subgraph e2e [e2e_analysis]
+    P[trace_data_parser]
+    C[CNPerfDltraceDataController]
+    X[expert_system / stats_system]
+  end
+
+  subgraph tl [timeline]
+    M[CNPerfTimelineModel]
+    V[TimelineAnalysisTab / CNPerfTimeChart]
+    B[TimelineBaseController]
+  end
+
+  subgraph ka [kernel_analysis]
+    K[CNPerfKernelController]
+    KV[KernelAnalysisTab]
+  end
+
+  E1 --> E2 --> E3
+  E3 --> C & K
+  P --> M
+  C --> B --> M
+  M --> V
+  K --> KV
+  C --> X
+```
+
+---
+
+## 5. 系统架构总览
+
+### 5.1 逻辑分层
+
+```mermaid
+flowchart TB
+  subgraph presentation [表现层 QML + FluentUI]
+    main_qml[main.qml]
+    tabs[CNPerfTab]
+    timeline_ui[TimelineAnalysisTab]
+    kernel_ui[KernelAnalysisTab]
+    web_ui[CNPerfWebViewer]
+  end
+
+  subgraph application [应用层 C++ Controller]
+    mgr[CNPerfControllerManager]
+    e2e_ctrl[CNPerfDltraceDataController]
+    kernel_ctrl[CNPerfKernelController]
+  end
+
+  subgraph domain [领域层 Model + Parser]
+    tmodel[CNPerfTimelineModel]
+    sqlite_parser[sqlite_data_parser]
+    json_parser[json_data_parser]
+    expert[Expert 数据模型]
+    stats[StatisticsModelManager]
+  end
+
+  subgraph infrastructure [基础设施]
+    offline[cnperf_offline / cnpapi_offline]
+    http[HttpServer / httplib]
+    settings[CNPerfApplicationSettings]
+  end
+
+  main_qml --> tabs
+  tabs --> mgr
+  mgr --> e2e_ctrl & kernel_ctrl
+  e2e_ctrl --> tmodel
+  e2e_ctrl --> sqlite_parser & json_parser
+  sqlite_parser & json_parser --> offline
+  e2e_ctrl --> expert & stats
+  e2e_ctrl --> http
+  kernel_ctrl --> http
+  timeline_ui --> e2e_ctrl
+  kernel_ui --> kernel_ctrl
+  web_ui --> http
+```
+
+### 5.2 数据与控制流（打开项目后）
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant Explorer as CNPerfProjectExplorer
+  participant Tab as CNPerfTab
+  participant Mgr as CNPerfControllerManager
+  participant E2E as CNPerfDltraceDataController
+  participant Parser as sqlite/json parser
+  participant Model as CNPerfTimelineModel
+  participant Kernel as CNPerfKernelController
+
+  User->>Explorer: 打开/选择项目
+  Explorer->>Tab: showProject(project JSON)
+  Tab->>Mgr: dataPath = project
+  Mgr->>Mgr: parseProjectToReportInfo
+  Mgr->>E2E: setReportInfos
+  E2E->>E2E: loadTimelineModel (QtConcurrent)
+  E2E->>Parser: readDataFromReport
+  Parser->>Model: 填充 TimelineRow/Layer
+  E2E-->>Tab: reportLoaded
+  Mgr->>Kernel: setReportInfos
+  Tab->>Tab: 绑定 timelineController / kernelController
+```
+
+### 5.3 MVC 在 QML 中的映射
+
+| 概念 | 实现方式 |
+|------|----------|
+| **Model** | `CNPerfTimelineModel`、`StatisticsModelManager`、各 `QSortFilterProxyModel` 专家建议表 |
+| **View** | `*.qml`（如 `CNPerfTimeChart.qml`、`ExpertSystemViewPane.qml`） |
+| **Controller** | `QObject` 子类 + `Q_PROPERTY` + `signals` + `Q_INVOKABLE`，如 `CNPerfDltraceDataController` |
+| **绑定** | QML 属性绑定、`Connections { target: controller; function onXxx() }` |
+
+---
+
+## 6. 构建与产物
+
+### 6.1 环境准备
+
+```bash
+export QT_PATH=<your QT path>
+export QT_VERSION=<your QT version>
+export CMAKE_PREFIX_PATH=$QT_PATH/$QT_VERSION/gcc_64
+export PATH=$QT_PATH/Tools/CMake/bin:$QT_PATH/Tools/Ninja:$QT_PATH/$QT_VERSION/gcc_64/bin:$PATH
+```
+
+另需 **Node.js 18+**（构建 `src/web`）。
+
+### 6.2 编译命令
+
+```bash
+./compile.sh              # Debug（默认）
+./compile.sh -r             # Release
+./compile.sh -rd            # RelWithDebInfo
+./compile.sh -m             # AddressSanitizer
+```
+
+首次成功后增量构建：
+
+```bash
+cd build && cmake --build .
+```
+
+### 6.3 CMake 目标
+
+```mermaid
+flowchart LR
+  web[cnperf-gui-web<br/>npm build]
+  lib[cnperf-gui-lib<br/>静态库 + QML 模块]
+  exe[cnperf-gui<br/>可执行文件]
+  protos[cnperf-protos-lib]
+
+  protos --> lib
+  web --> lib
+  lib --> exe
+```
+
+| 目标 | 说明 |
+|------|------|
+| `cnperf-gui-lib` | `qt_add_qml_module`，聚合 `src/` 下 QML/JS/C++/SCXML |
+| `cnperf-gui` | 链接 `cnperf-gui-libplugin`，入口 `main.cpp` |
+| `cnperf-gui-web` | 构建 `build/web/dist` |
+| `cnperf-protos-lib` | 由 `third_party/protos` 生成 |
+| `cnperf-gui-launcher` | 仅 Linux 打包用 |
+
+Release 构建对 QML 源文件设置 `QT_DISCARD_FILE_CONTENTS`，减小二进制体积。
+
+### 6.4 产物路径
+
+| 平台 | 可执行文件 |
+|------|------------|
+| Linux | `build/cnperf-gui` |
+| macOS | `build/cnperf-gui.app` |
+| Web 资源 | `build/web/dist`（Linux）或 app bundle 内（macOS） |
+
+---
+
+## 7. 应用启动流程
+
+### 7.1 流程图
+
+```mermaid
+flowchart TD
+  A[main 入口] --> B{ VLOG 开启? }
+  B -->|是| C[临时目录写日志]
+  B -->|否| D[GuiEnvironmentSetup 构造]
+  C --> D
+  D --> E[QtWebEngineQuick::initialize]
+  E --> F[QApplication]
+  F --> G[aboutToQuit → GlobalWait]
+  G --> H[applicationAvailable<br/>Fusion 样式 / 提高 fd 上限]
+  H --> I[QQmlApplicationEngine]
+  I --> J[qmlEngineAvailable<br/>添加 qrc 导入路径]
+  J --> K[load main.qml]
+  K --> L{ 根对象创建失败? }
+  L -->|是| M[exit -1]
+  L -->|否| N{ CNPERF_GUI_TEST_MODE? }
+  N -->|是| O[CNPerfQmlInspector + Spix RPC]
+  N -->|否| P[QApplication::exec]
+  O --> P
+```
+
+### 7.2 入口代码
+
+```23:77:src/main.cpp
+int main(int argc, char *argv[]) {
+  if (ToolLogCenter::getLogger()->vlogIsOn<0>()) {
+    const boost::filesystem::path vlog_dir{boost::filesystem::temp_directory_path() / "cnperf_gui_log" /
+                                    std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                                       std::chrono::system_clock::now().time_since_epoch())
+                                                       .count())};
+    ToolLogCenter::getLogger()->enableDumpLog(vlog_dir.string());
+  }
+#ifdef WIN32
+  SetConsoleCP(CP_UTF8);
+  SetConsoleOutputCP(CP_UTF8);
+#endif
+  boost::nowide::nowide_filesystem();
+  GuiEnvironmentSetup const setup;
+  QtWebEngineQuick::initialize();
+  QApplication app(argc, argv);
+  QApplication::setOrganizationName("Cambricon");
+  QApplication::setOrganizationDomain("cambricon.com");
+  QApplication::setApplicationName("CNPerf-GUI");
+  QObject::connect(&app, &QApplication::aboutToQuit, []() {
+    GlobalWait::getWait().waitFinish();
+  });
+  GuiEnvironmentSetup::applicationAvailable();
+  QQmlApplicationEngine engine;
+  GuiEnvironmentSetup::qmlEngineAvailable(&engine);
+  
+  const QUrl url("qrc:/qt/qml/cnperf/main.qml");
+  // ... objectCreated 失败则 exit -1 ...
+  engine.load(url);
+  
+  if (getenv("CNPERF_GUI_TEST_MODE") != nullptr) {
+    CNPerfQmlInspector const qml_inspector(&app, &engine);
+#if defined(__linux__) || defined(__APPLE__)
+    int port = 9000;
+    if (const auto *tmp = getenv("CNPERF_GUI_TEST_RPC_PORT")) {
+      port = atoi(tmp);
+    }
+    spix::AnyRpcServer server(port);
+    std::unique_ptr<spix::QtQmlBot> bot(new spix::QtQmlBot());
+    bot->runTestServer(server);
+#endif
+    return QApplication::exec();
+  }
+
+  return QApplication::exec();
+}
+```
+
+### 7.3 环境初始化
+
+```37:47:src/utils/gui_environment_setup.cpp
+void GuiEnvironmentSetup::applicationAvailable() {
+  adjustFdLimit();
+  srand(time(nullptr));
+  QQuickStyle::setStyle("Fusion");
+}
+
+void GuiEnvironmentSetup::qmlEngineAvailable(QQmlEngine *engine) {
+  engine->addImportPath(":/qt/qml/");
+}
+```
+
+大 trace 会打开大量文件描述符，因此在启动时提高 `RLIMIT_NOFILE`。
+
+### 7.4 主窗口 shell
+
+`main.qml` 使用 **FluentUI** 的 `FluWindow`，水平分割：
+
+- 左侧：`CNPerfProjectExplorer`（项目树）
+- 右侧：`MainTabbedPane`（每个项目一个 `CNPerfTab`）
+
+并集成拖放打开、`CNPerfKeyBoardEvents` 全局快捷键、子窗口管理器等。
+
+```110:139:src/main.qml
+  CNPerfSplitView {
+    id: rootSplitView
+    anchors.fill: parent
+    orientation: Qt.Horizontal
+    CNPerfProjectExplorer {
+      id: project_explorer
+      onProjectSelected: function (project) {
+        mainTabbedPane.showProject(project);
+      }
+      onProjectChanged: function (from, to) {
+        mainTabbedPane.updateProject(from, to);
+      }
+    }
+
+    MainTabbedPane {
+      id: mainTabbedPane
+      onProjectSwitch: function (path) {
+        project_explorer.updateCurrentProject(path);
+      }
+      // ...
+    }
+  }
+```
+
+---
+
+## 8. 项目与数据加载流程
+
+### 8.1 项目 JSON 格式
+
+项目文件为 JSON，由 `ReportInfo::parseProjectToReportInfo` 解析：
+
+- **单报告**：`{ "path": "/path/to/cnperf_data.db" }`
+- **多报告**：`{ "reports": [ { "path", "offset", "mode", "event" }, ... ] }`
+
+```26:42:src/utils/report_info.cpp
+std::vector<ReportInfo> ReportInfo::parseProjectToReportInfo(const std::string& proj_str) {
+  auto project_meta = nlohmann::json::parse(proj_str);
+  std::vector<ReportInfo> report_infos;
+  if (project_meta["reports"].is_null()) {
+    report_infos.emplace_back(project_meta["path"].get<std::string>());
+  } else if (project_meta["reports"].is_array()) {
+    for (auto& report_info : project_meta["reports"]) {
+      report_infos.emplace_back(report_info["path"].get<std::string>(), report_info["offset"].get<int64_t>(),
+                                report_info["mode"].get<int64_t>(), report_info["event"].get<std::string>());
+    }
+  }
+  for (auto& report : report_infos) {
+    if (report.isNeedTmpPath()) {
+      report.initTmpPath();
+    }
+  }
+  return report_infos;
+}
+```
+
+`ReportInfo` 根据扩展名区分类型（`.db` / `.cnperf-rep`、`.json`、`.pb`、zstd 压缩等），并在只读或压缩场景下准备临时路径。
+
+### 8.2 用户打开项目的路径
+
+```mermaid
+flowchart TD
+  subgraph open [打开方式]
+    M1[菜单 File → Open]
+    M2[拖拽文件 DragOpenFiles]
+    M3[快捷键 CNPerfKeyBoardEvents]
+    M4[项目浏览器 ReportManagerDialog]
+  end
+
+  open --> PE[CNPerfProjectExplorerModel.pushProjectByPath]
+  PE --> MTP[MainTabbedPane.showProject]
+  MTP --> TAB[新建/切换 CNPerfTab]
+  TAB --> DP[dataPath 绑定项目 JSON 字符串]
+  DP --> CM[CNPerfControllerManager.setDataPath]
+  CM --> RI[parseProjectToReportInfo]
+  RI --> TC[initTimelineController → setReportInfos]
+  TC --> LOAD[loadTimelineModel 异步加载]
+  LOAD --> RL[signal reportLoaded]
+  RL --> KC[initKernelAnalysisController]
+```
+
+### 8.3 控制器管理器
+
+每个 `CNPerfTab` 内嵌一个 `CNPerfControllerManager`，持有 Timeline 与 Kernel 两个控制器，并在 `dataPath` 变化时串联初始化：
+
+```9:37:src/entry/control/CNPerfControllerManager.cpp
+CNPerfControllerManager::CNPerfControllerManager() {
+  m_timeline_controller = {new CNPerfDltraceDataController, CNPerfDltraceDataControllerDeleter{}};
+  m_kernel_analysis_controller = {new cnperf::CNPerfKernelController, CNPerfKernelControllerDeleter{}};
+  connect(this, &CNPerfControllerManager::dataPathChanged, this, &CNPerfControllerManager::initTimelineController);
+  connect(m_timeline_controller.get(), &CNPerfDltraceDataController::reportLoaded, this, &CNPerfControllerManager::initKernelAnalysisController);
+}
+
+void CNPerfControllerManager::setDataPath(const QString& val) {
+  m_report_infos = cnperf::ReportInfo::parseProjectToReportInfo(val);
+  emit dataPathChanged();
+}
+
+void CNPerfControllerManager::initTimelineController() {
+  m_timeline_controller->setReportInfos(m_report_infos);
+  emit timelineControllerChanged();
+}
+void CNPerfControllerManager::initKernelAnalysisController() {
+  m_kernel_analysis_controller->setReportInfos(m_report_infos);
+  emit kernelAnalysisControllerChanged();
+}
+```
+
+`CNPerfTab` 将 `timelineController` 注入 `TimelineAnalysisTab`，将 `kernelAnalysisController` 注入 `KernelAnalysisTab`：
+
+```13:16:src/entry/view/CNPerfTab.qml
+  CNPerfControllerManager {
+    id: ctrl_mgr
+    dataPath: root.dataPath
+  }
+```
+
+---
+
+## 9. Trace 解析与 Timeline 模型
+
+### 9.1 加载管线总览
+
+```mermaid
+flowchart TD
+  START[readDataFromReport] --> CHECK[校验文件存在与可读]
+  CHECK --> TAR{.tar.gz?}
+  TAR -->|解压| MERGE[合并到 report 列表]
+  TAR -->|否| SPLIT
+  MERGE --> SPLIT[按类型分组]
+  SPLIT --> SQL[sql_reports]
+  SPLIT --> JSON[json_reports]
+  SPLIT --> PROTO[proto_reports]
+  SQL --> SQLITE[getSqliteTraceData]
+  SQLITE --> JSONLOOP[逐文件 loadTraceProcessorReportDispatch]
+  JSONLOOP --> PROTOLOOP[逐文件 protobuf 分支]
+  PROTOLOOP --> DONE[完成 / 失败写 m_error_msg]
+```
+
+> **说明**：`loadTraceProcessorReportDispatch` 在未启用实验性 Trace Processor 时，对 JSON **回退到** `getJsonTraceData`（yyjson 解析 Chrome 风格事件）。本文档不展开 Trace Processor 路径。
+
+### 9.2 核心加载逻辑
+
+```175:246:src/e2e_analysis/gui_control/CNPerfTimelineController.cpp
+  std::vector<cnperf::ReportInfo> json_reports;
+  std::vector<cnperf::ReportInfo> sql_reports;
+  std::vector<cnperf::ReportInfo> proto_reports;
+  for (const auto& report : m_report_infos) {
+    if (report.isDb()) {
+      // zstd 解压、只读库复制到临时路径等 ...
+      sql_reports.emplace_back(report);
+    } else if (report.isJson()) {
+      json_reports.emplace_back(report);
+    } else if (report.isProtobuf()) {
+      proto_reports.emplace_back(report);
+    } else {
+      m_error_msg = QString("Error occurred:\nFile: '%1' is not a valid report.\n")...
+      return;
+    }
+  }
+
+  m_valid = cnperf::getSqliteTraceData(sql_reports, model, watcher, m_error_msg);
+  if (!m_valid) {
+    return;
+  }
+  for (const auto& report : json_reports) {
+    watcher.startNewTaskAnalysis(QString::fromStdString(report.path()), 120);
+    watcher.reset();
+    m_valid &= cnperf::loadTraceProcessorReportDispatch(report, model, watcher, m_error_msg);
+  }
+  // proto_reports 同理 ...
+}
+```
+
+特殊路径：**CNTrainKit** 统计/详情 JSON 在解析早期识别后直接走 Web 展示，不构建完整 Timeline。
+
+### 9.3 异步加载框架
+
+`TimelineBaseController::loadTimelineModel` 在 **工作线程** 执行解析，主线程通过 `ProgressWatcher` 与 `QFutureWatcher` 更新 UI：
+
+```56:65:src/timeline/gui_control/TimelineBaseController.h
+  template<class Func>
+  void loadTimelineModel(Func loader) {
+    m_model_load_watcher = std::make_shared<cnperf::ProgressWatcher>();
+    emit modelLoadWatcherChanged();
+    emit errorMessageChanged("");
+    auto future = QtConcurrent::run([loader, progress = m_model_load_watcher]() mutable {
+      return loader(*progress);
+    });
+    m_model_future_watcher.setFuture(future);
+  }
+```
+
+加载完成后将 `CNPerfTimelineModel` **移回 GUI 线程** 并发出 `reportLoaded`。
+
+### 9.4 SQLite 解析（主路径）
+
+`getSqliteTraceData` 使用 `cnperf_offline::SqlMultiFilesReader` 读入多个 DB，支持：
+
+- **AUTO** 对时：`syncFiles(offsets)`
+- **按事件对时**：`syncFilesByEvent`
+- 逐文件 `Sql_getPerfData` 填充 `CNPerfTimelineModel`
+
+```2149:2194:src/e2e_analysis/trace_data_parser/sqlite_data_parser.cpp
+bool getSqliteTraceData(const std::vector<cnperf::ReportInfo>& sql_reports, CNPerfTimelineModel& model, ProgressWatcher& watcher, QString& error_message) {
+  if (sql_reports.empty()) {
+    return true;
+  }
+  std::vector<std::string> db_paths;
+  std::vector<int64_t> offsets;
+  OffsetbyMode mode = cnperf::OffsetbyMode::AUTO;
+  std::string offset_event;
+  for (const auto& report : sql_reports) {
+    db_paths.emplace_back(report.effectivePath());
+    offsets.emplace_back(report.offset());
+    offset_event = report.event();
+    mode = static_cast<OffsetbyMode>(report.mode());
+  }
+  cnperf_offline::SqlMultiFilesReader sql_files{db_paths, watcher_cb};
+  if (!sql_files.valid()) {
+    error_message = "Error occurred when loading sqlite trace data:\n" + QString::fromStdString(sql_files.errorMsg());
+    return false;
+  }
+  if (mode == OffsetbyMode::AUTO) {
+    sql_files.syncFiles(offsets);
+  } else if (!sql_files.syncFilesByEvent(offsets, offset_event, mode == OffsetbyMode::START)) {
+    CNPerfQmlUtils::showWarning(
+      "The event name is empty or no results were found, and the default alignment method is used.");
+    sql_files.syncFiles(offsets);
+  }
+  sql_files.prepareCommTransitData();
+  for (size_t i = 0; i < sql_files.getFileCount(); i++) {
+    auto& resource = sql_files.getResource(i);
+    watcher.startNewTaskAnalysis(QString::fromStdString(resource.originPath()), 130);
+    // ... domain_information 校验、Sql_getPerfData ...
+  }
+  return true;
+}
+```
+
+解析过程会实例化多种 **TimelineLayer**（Kernel 任务、Memcpy、PMU 采样、CPU、Backtrace 等），并挂到 `TimelineRow` / `TimelineSubrow` 树形结构上。
+
+### 9.5 JSON 解析（兼容路径）
+
+头文件接口：
+
+```11:13:src/e2e_analysis/trace_data_parser/json_data_parser.hpp
+bool getJsonTraceData(const ReportInfo& report_info, CNPerfTimelineModel& model, ProgressWatcher& watcher,
+                      QString& message);
+```
+
+实现使用 **yyjson** 读取事件数组，映射到与 DB 路径一致的 Layer 类型，便于混合多日志展示。
+
+### 9.6 Timeline 模型结构
+
+```mermaid
+classDiagram
+  class CNPerfTimelineModel {
+    +TimelineRow* virtualRoot
+    +min/max timestamp
+    +flow event types
+    +column metadata
+  }
+  class TimelineRow {
+    +subrows
+    +expand/pin/hidden
+  }
+  class TimelineSubrow {
+    +columns
+  }
+  class TimelineLayerBase {
+    +events/samples
+  }
+  CNPerfTimelineModel --> TimelineRow : virtual root
+  TimelineRow --> TimelineSubrow
+  TimelineSubrow --> TimelineLayerBase
+```
+
+`CNPerfTimelineModel` 暴露 QML 属性供时间轴缩放与 Flow Event 使用：
+
+```21:51:src/timeline/model/CNPerfTimelineModels.h
+class CNPerfTimelineModel : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(qreal min_timestamp READ getMinTimestamp NOTIFY dataChanged)
+  Q_PROPERTY(qreal max_timestamp READ getMaxTimestamp NOTIFY dataChanged)
+  Q_PROPERTY(bool is_cycle_unit READ getIsCycleUnit NOTIFY dataChanged)
+  // ...
+  void setVirtualRoot(TimelineRow* value) {
+    value->m_root = true;
+    delete m_vroot;
+    m_vroot = value;
+    m_vroot->setExpandStatus(true);
+    emit dataChanged();
+  }
+```
+
+多报告时控制器会创建带 **虚拟根** 的模型，将各文件 Timeline 挂为子树，便于统一缩放与过滤。
+
+---
+
+## 10. UI 分层与模块职责
+
+### 10.1 单项目 Tab 结构
+
+`CNPerfTab` 顶部 `FluComboBox` 切换三大面板：
+
+| 索引 | 面板 | 主要 QML |
+|------|------|----------|
+| 0 | Timeline View | `TimelineAnalysisTab` |
+| 1 | Kernel Analysis | `KernelAnalysisTab` |
+| 2 | Analysis Summary | 元数据 / 摘要视图 |
+
+```60:85:src/entry/view/CNPerfTab.qml
+  FluComboBox {
+    id: pane_selector
+    model: ["Timeline View", "Kernel Analysis", "Analysis Summary"]
+  }
+  StackLayout {
+    id: tab_content_layout
+    currentIndex: pane_selector.currentIndex
+    TimelineAnalysisTab {
+      id: timeline_analysis_tab
+      dataController: ctrl_mgr.timelineController
+      // statisticsModel 绑定 StatisticsModelManager 各子表
+    }
+```
+
+### 10.2 Timeline 工作区
+
+`TimelineAnalysisTab` 组合：
+
+- **SCXML 状态机**（`timelineview.scxml`）驱动选择、标尺等模式；
+- **CNPerfToolBar**：搜索、Flow Event 过滤、时间范围、行选择；
+- **CNPerfTimeChart**：主画布；
+- 底部/侧边：**ExpertSystemViewPane**、**StatisticsViewPane**、**EventsViewPane**。
+
+```27:30:src/timeline/view/TimelineAnalysisTab.qml
+  StateMachineLoader {
+    id: timeline_loader
+    source: Qt.resolvedUrl("qrc:/qt/qml/cnperf/scxml/timelineview.scxml")
+  }
+```
+
+### 10.3 代理模型与过滤
+
+Timeline 模块提供多种 `QSortFilterProxyModel` 包装，用于：
+
+- 行分类过滤（`TimelineCategoryProxyModel`）
+- 搜索高亮（`TimelineSearchProxy`）
+- Flow Event 关联（`TimelineFlowEventProxy`）
+- 固定行（`TimelinePinRowProxyModel`）
+
+控制器通过 `Q_INVOKABLE fitEventToScreen`、`setFilterRange` 与视图联动。
+
+---
+
+## 11. 端到端分析（E2E）
+
+### 11.1 CNPerfDltraceDataController
+
+E2E 核心控制器继承 `TimelineBaseController`，除 Timeline 外还聚合：
+
+| 能力 | QML 暴露属性 / 方法 |
+|------|---------------------|
+| MLU 空档 | `mluGapModel`, `searchMluGap` |
+| MLU 低利用率 | `mluUtilModel`, `searchMluLowUtilization` |
+| 算子效率 | `opEfficiencyModel`, `searchOpEfficiency` |
+| 频率异常 | `mluFrequencyModel`, `searchMluFrequency` |
+| Kernel / TCDP 分组 | `kernelGroupModel`, `tcdpGroupModel`, … |
+| 统计表 | `statisticsModelManager` |
+| Web 图表 URL | `getIterationsWebEntry()` 等 |
+
+专家建议查询典型模式：在后台通过 `cnperf_offline::SqlFileResource` 读 DB，结果写入 `QSortFilterProxyModel` 数据源，UI 表格双击可 **跳转 Timeline 选中区间**（`showMluGapToTimeline` 等 `Q_INVOKABLE`）。
+
+示例（MLU Gap 搜索片段）：
+
+```293:318:src/e2e_analysis/gui_control/CNPerfTimelineController.cpp
+void CNPerfDltraceDataController::searchMluGap(double threshold, int max_num) {
+  auto infos = getAnalysisFileInfo(max_num);
+  m_mlu_gap_model.resetEvents([threshold, max_num, infos](std::vector<MluGapData>& datas) -> bool {
+    for (const auto& info : infos) {
+      cnperf_offline::SqlFileResource resource(info.effective_path);
+      if (!resource.valid()) {
+        continue;
+      }
+      const bool filter_enabled = info.filter_start != info.filter_end;
+      for (auto [pid, dev_id] : resource.getVisibleDevices()) {
+        cnperf_offline::getMluGap(
+            resource, pid, dev_id,
+            filter_enabled ? info.filter_start : INT64_MIN,
+            filter_enabled ? info.filter_end : INT64_MAX,
+            static_cast<int64_t>(threshold * 1000 * 1000),
+            [&datas, offset{info.offset}, file_id{static_cast<int>(info.index)}, cur_pid{static_cast<int>(pid)},
+             cur_dev_id{static_cast<int>(dev_id)}](int64_t gap_start, int64_t gap_end) {
+              datas.emplace_back(gap_end - gap_start, gap_start + offset, cur_pid, cur_dev_id, file_id);
+            });
+      }
+    }
+    // ...
+    return true;
+  });
+}
+```
+
+### 11.2 目录结构
+
+```
+e2e_analysis/
+├── trace_data_parser/     # sqlite / json / protobuf / 工具
+├── gui_control/           # CNPerfTimelineController、自定义专家服务
+├── expert_system/         # 各专家数据类与 collector
+├── stats_system/          # 统计模型
+└── model/                 # E2E 专用模型
+```
+
+### 11.3 用户 Timeline 交互流程
+
+```mermaid
+flowchart LR
+  A[加载完成] --> B[CNPerfTimeChart 绘制 Layer]
+  B --> C{用户操作}
+  C --> D[缩放/平移时间轴]
+  C --> E[框选事件]
+  C --> F[Flow Event 过滤]
+  C --> G[专家表双击]
+  G --> H[fitEventToScreen / 高亮]
+  C --> I[统计视图联动]
+```
+
+---
+
+## 12. 单算子 / Kernel 分析
+
+### 12.1 CNPerfKernelController
+
+位于 `kernel_analysis/control/`，同样继承 `TimelineBaseController`，在 Timeline 报告加载完成后由 `CNPerfControllerManager` 注入相同 `ReportInfo` 列表。
+
+主要职责：
+
+- Kernel 列表与文件列表模型（`KernelAnalysisKernelListModel`、`KernelAnalysisFileListModel`）
+- 高采样 PMU 时间线加载（`loadHighRatePmuData`）
+- DRAM 带宽等 `QSortFilterProxyModel`
+- 提供 **源码页 / 详情页** Web 入口（`getSourcePageWebEntry`、`getDetailsPageWebEntry`）
+- Baseline Kernel 对比（`addBaselineKernel` / `clearBaselineKernel`）
+
+```23:32:src/kernel_analysis/control/CNPerfKernelTimelineCtrl.h
+class CNPerfKernelController : public TimelineBaseController, public std::enable_shared_from_this<CNPerfKernelController> {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(QString dataPath WRITE setDataPath READ getDataPath)
+  Q_PROPERTY(const kernel_data_t* kernelData READ getKernelData NOTIFY kernelDataChanged)
+  Q_PROPERTY(const KernelAnalysisKernelListModel* kernelListModel READ getKernelListModel NOTIFY kernelListModelChanged)
+  // ...
+  Q_INVOKABLE QString getSourcePageWebEntry() const;
+  Q_INVOKABLE QString getDetailsPageWebEntry() const;
+```
+
+### 12.2 视图组成
+
+`kernel_analysis/view/` 包含 `KernelAnalysisTab`、`KernelAnalysisTable`、`KernelAnalysisSourcePage`、`KernelAnalysisDetailsPage` 等，与 E2E Timeline 共享部分 Layer 类型（`kernel_analysis/timeline_layer/`）。
+
+---
+
+## 13. 嵌入式 Web 图表
+
+部分复杂图表（迭代分析、Roofline 等）用 **Vue 3** 实现，由 Qt **WebEngine** 加载。
+
+### 13.1 架构
+
+```mermaid
+sequenceDiagram
+  participant Ctrl as Controller
+  participant HTTP as HttpServer
+  participant Web as web/dist Vue
+  participant QML as CNPerfWebViewer
+
+  Ctrl->>HTTP: start() 绑定随机端口
+  HTTP->>HTTP: mount web/dist
+  Ctrl->>Ctrl: getXxxWebEntry() 返回 URL
+  QML->>Web: WebEngine 加载 localhost URL
+```
+
+### 13.2 HttpServer
+
+```31:48:src/utils/http_server.cpp
+HttpServer::HttpServer() {
+  m_server = std::make_unique<httplib::Server>();
+  m_thread = std::make_unique<std::thread>();
+  if (!m_server->set_mount_point("/", cnperf::Utils::getWebDistDir())) {
+    m_last_error = "http server failed to mount / on " + cnperf::Utils::getWebDistDir();
+  }
+  m_server->set_logger([](const auto &req, const auto & /*res*/) {
+    VLOG(51) << "[port " << req.local_port << "] server receive request: " << req.method << " " << req.path;
+  });
+}
+```
+
+每个需要 Web 的控制器可持有独立 `HttpServer` 实例；开发细节见 `docs/web_project.md`（`src/web/src/apps` 下按应用拆分）。
+
+---
+
+## 14. 状态机与交互
+
+Timeline 与 Events 视图的复杂交互（选择模式、时间标尺、多步操作）由 **Qt SCXML** 描述：
+
+| 文件 | 用途 |
+|------|------|
+| `src/scxml/timelineview.scxml` | Timeline 主视图交互 |
+| `src/scxml/eventsview.scxml` | 事件列表视图 |
+
+QML 通过 `StateMachineLoader` 加载，C++ 通过 `TimelineBaseController::getSpecialStateIsActive` 查询状态。开发说明见 `docs/statemachine_guide.md`。
+
+---
+
+## 15. 测试体系
+
+### 15.1 集成测试（当前主力）
+
+路径：`test_workspace/integration_test/`
+
+```mermaid
+flowchart LR
+  pytest[pytest] --> launch[启动 cnperf-gui]
+  launch --> env[CNPERF_GUI_TEST_MODE=1]
+  env --> spix[Spix XML-RPC :9000]
+  pytest --> agent[gui_agent.GuiAgent]
+  agent --> spix
+  pytest --> pw[Playwright 可选<br/>校验 WebEngine 图表]
+```
+
+环境变量：
+
+| 变量 | 含义 |
+|------|------|
+| `CNPERF_GUI_TEST_MODE` | 启用测试模式与 RPC |
+| `CNPERF_GUI_PATH` | 可执行文件路径 |
+| `CNPERF_GUI_TEST_RPC_PORT` | RPC 端口（默认 9000） |
+| `CNPERF_GUI_TEST_SETTINGS` | 隔离 QSettings 路径 |
+| `CNPERF_GUI_VLOG_LEVEL` | 日志级别 |
+
+运行示例：
+
+```bash
+cd test_workspace/integration_test
+export CNPERF_GUI_TEST_MODE=1
+export CNPERF_GUI_PATH=../../build/cnperf-gui
+python -m pytest -s -v timeline_view_test.py
+```
+
+覆盖模块包括：项目浏览器、Timeline、Events、Kernel 分析、专家系统、菜单栏、HiDPI、CNTrainKit 等。
+
+### 15.2 单元测试（规划）
+
+`docs/unittest_guide.md` 约定：
+
+- QML：**Qt Quick Test**，`tst_*.qml` 置于 `test_workspace/qml_unittest`
+- C++：**gtest**，置于 `test_workspace/cpp_unittest`
+
+上述目录在部分分支可能尚未合入，以仓库实际内容为准。
+
+---
+
+## 16. 核心代码索引
+
+### 16.1 入口与壳层
+
+| 文件 | 说明 |
+|------|------|
+| `src/main.cpp` | 进程入口、测试 RPC |
+| `src/main.qml` | 主窗口、分割布局 |
+| `src/entry/view/CNPerfProjectExplorer.qml` | 项目树 |
+| `src/entry/view/MainTabbedPane.qml` | 多 Tab |
+| `src/entry/view/CNPerfTab.qml` | 单项目容器 |
+| `src/entry/control/CNPerfControllerManager.*` | 控制器生命周期 |
+
+### 16.2 数据与解析
+
+| 文件 | 说明 |
+|------|------|
+| `src/utils/report_info.*` | 项目 JSON → ReportInfo |
+| `src/e2e_analysis/gui_control/CNPerfTimelineController.*` | 加载编排、专家搜索 |
+| `src/e2e_analysis/trace_data_parser/sqlite_data_parser.*` | DB → Timeline |
+| `src/e2e_analysis/trace_data_parser/json_data_parser.*` | JSON → Timeline |
+| `src/timeline/gui_control/TimelineBaseController.h` | 异步加载模板 |
+| `src/timeline/model/CNPerfTimelineModels.h` | 根模型 |
+
+### 16.3 视图与交互
+
+| 文件 | 说明 |
+|------|------|
+| `src/timeline/view/TimelineAnalysisTab.qml` | Timeline 工作区 |
+| `src/timeline/view/CNPerfTimeChart.qml` | 时间轴画布 |
+| `src/timeline/view/ExpertSystemViewPane.qml` | 专家系统 UI |
+| `src/kernel_analysis/view/KernelAnalysisTab.qml` | Kernel 面板 |
+| `src/scxml/timelineview.scxml` | Timeline 状态机 |
+
+### 16.4 基础设施
+
+| 文件 | 说明 |
+|------|------|
+| `src/utils/http_server.*` | 内嵌 HTTP |
+| `src/utils/gui_environment_setup.*` | 启动环境 |
+| `src/utils/CNPerfQmlUtils.hpp` |  toast、文件对话框等 |
+| `src/CMakeLists.txt` | QML 模块与链接库 |
+| `compile.sh` | 构建脚本 |
+
+### 16.5 文档
+
+| 文件 | 说明 |
+|------|------|
+| `docs/user_guide/` | 用户手册（RST） |
+| `docs/code_style.md` | C++ 风格 |
+| `docs/web_project.md` | Web 开发 |
+| `docs/cnperf-gui_test_framework_guide.md` | 测试框架 |
+| `CLAUDE.md` | 仓库内 AI/开发约定 |
+
+---
+
+## 17. 总结
+
+CNPerf-GUI 是以 **Qt 6.8 + QML（FluentUI）** 为壳、**C++20 控制器** 为枢纽的桌面性能分析应用。其架构可概括为：
+
+1. **入口层**：`main.cpp` 初始化 Qt/WebEngine，加载 `main.qml` 构建项目浏览器 + 多 Tab 工作区。  
+2. **项目层**：JSON 项目描述多份报告，由 `ReportInfo` 统一抽象路径、偏移与对时模式。  
+3. **数据层**：优先 **SQLite（cnperf_offline）** 构建 `CNPerfTimelineModel`，辅以 **JSON** 兼容；异步加载避免阻塞 UI。  
+4. **分析层**：`CNPerfDltraceDataController` 承载 Timeline、专家建议与统计；`CNPerfKernelController` 承载单算子深度分析。  
+5. **表现层**：Timeline 引擎与 SCXML 状态机支撑大规模 trace 交互；复杂图表通过 **httplib + Vue** 嵌入 WebEngine。  
+6. **质量保障**：以 **Spix + pytest** 为主的集成测试覆盖主流程，单元测试规范已文档化。
+
+理解上述分层与 **「项目 → ReportInfo → 异步解析 → Model → QML 绑定」** 主线后，即可在 `entry/`、`e2e_analysis/`、`timeline/`、`kernel_analysis/` 四条线路上定位功能并实现扩展。Perfetto 相关能力待产品化后另行补充文档。
+
+---
+
+*文档生成依据仓库 `main` 分支源码与 `docs/` 用户手册，如有 API 变更请以代码为准。*
